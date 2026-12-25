@@ -4,7 +4,7 @@
 独立 Go 命令行工具，支持 **Linux amd64 / arm64**、Docker Compose 和二进制运行。
 可配合 [jellyfin-strm-probe](https://github.com/kentinya/jellyfin-strm-probe) 使用。
 
-**发布版本 v1.3.1** · [下载 Release](https://github.com/kentinya/STRM-Generator-GO/releases/tag/v1.3.1) ·
+**版本 v1.3.2** · [下载 Release](https://github.com/kentinya/STRM-Generator-GO/releases/tag/v1.3.2) ·
 [快速开始](#快速开始) · [配置](#配置) · [Telegram 通知](#telegram-通知) · [升级](#升级)
 
 ## 特性
@@ -39,10 +39,10 @@ flowchart LR
 
 从 [Releases](https://github.com/kentinya/STRM-Generator-GO/releases) 下载对应架构的压缩包和
 `SHA256SUMS.txt`。预编译包只需 Linux 运行环境，无需安装 Go 或 Python。
-在新的安装目录内下载 v1.3.1 并校验压缩包。
+在新的安装目录内下载 v1.3.2 并校验压缩包。
 
 ```bash
-version=v1.3.1
+version=v1.3.2
 mkdir "strmgen-${version}"
 cd "strmgen-${version}"
 case "$(uname -m)" in
@@ -75,7 +75,7 @@ export OPENLIST_TOKEN='替换为你的 OpenList token'
 ```bash
 git clone https://github.com/kentinya/STRM-Generator-GO.git
 cd STRM-Generator-GO
-git checkout v1.3.1
+git checkout v1.3.2
 docker buildx build --load --tag strmgen:local .
 cp deploy/config.example.yaml deploy/config.yaml
 mkdir -p deploy/data/output deploy/data/state deploy/data/locks
@@ -234,6 +234,9 @@ export TELEGRAM_CHAT_ID='替换为目标 Chat ID'
 `serve` 在启动时读取配置与凭证；修改后需重启。更多边界见[需求 R-14](docs/requirements.md)。
 
 ## 升级
+
+从 v1.3.1 升级到 v1.3.2 无需修改配置或迁移数据库。开启清理后，正式同步清理已归属
+的 STRM 或字幕时，会沿该文件路径移除空父目录，保留输出根和非空目录；不会补扫历史空目录。
 
 从 v1.3.0 升级到 v1.3.1 可以继续使用已有配置和状态库。启用外挂字幕时，每轮下载
 默认间隔 1 秒，字幕下载默认走 HTTP/1.1。下载间隔和协议均可单独配置。Telegram
