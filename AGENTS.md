@@ -1,20 +1,16 @@
 # 仓库开发约束
 
 STRM Generator Go 是 OpenList 到本地 STRM 的独立生成器。先读本文件、
-[需求](docs/requirements.md)、[架构](docs/architecture.md)与[开发流程](docs/development-workflow.md)；
-实施范围和状态见 [SLICE](SLICE.md)／[TASK](TASK.md)。用户当前会话授权优先。
+[需求](docs/requirements.md)、[架构](docs/architecture.md)与[开发流程](docs/development-workflow.md)。
+[SLICE](SLICE.md)／[TASK](TASK.md)保留历史验收与交付记录。用户当前会话授权优先。
 
 ## 工作方式
 
-- 开始先检查 `git status --short --branch`，保留用户改动，运行 `python3 scripts/check_governance.py`。
+- 开始先检查 `git status --short --branch`，保留用户改动，运行 `python3 scripts/check_repository.py`。
 - 在用户授权范围内完成实现、修复和必要验证；不自动 push、不重写历史、不捏造 Git 身份。
 - 本仓库 Git 提交统一使用用户指定的 `kentinya` 身份，邮箱沿用该身份最近提交的 GitHub noreply 地址。
-- A／B／Developer 是职责，不自动启动多代理；实施者不得自签独立 B／A PASS。
-- Slice 1–7 与独立修复 FIX-TG-01、FIX-SUB-01 均已 PASS / CLOSED。
-  审查结论与证据边界见 SLICE／TASK，独立小版本修复不重开已关闭 Slice。
-  当前合同与历史审查入口见 SLICE，实施任务状态见 TASK。
-  新增大版本功能须先由 A 提交 ACTIVE 合同，再由 B 提交正式 Task，Developer 才开始实施；
-  小版本 bug 无需 A 介入。独立产品审查要求不变，不自动扩展范围。
+- 按变更风险验证，报告已通过、失败、阻塞和未运行项；不把本地复核写成独立审查，
+  不改写历史验收。影响业务规则时同步更新需求与相关文档。
 - 文档维护采用 10 份文件结构，入口见 [README](README.md)。重复说明合并，已完成任务的过程记录从 Git 历史查阅，不再复制归档目录。
 
 ## 业务不变量

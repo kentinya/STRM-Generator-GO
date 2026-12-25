@@ -1,7 +1,7 @@
 # 部署与运行包
 
 本文件说明 Linux amd64／arm64 镜像、Compose 运行、状态与恢复；命令按仓库根目录执行。
-当前任务与验收记录见 [TASK](../TASK.md)，分层验收入口见[路线图](roadmap.md)。
+交付与验收记录见 [TASK](../TASK.md)，分层验收入口见[路线图](roadmap.md)。
 
 基础容器实测来自 Slice 3，通知增量另有 Slice 6 的 amd64 容器证据；arm64 仅有
 交叉构建、OCI manifest／digest 与 ELF 架构核对，未做原生实机验收。
@@ -38,7 +38,7 @@ v1.2.1 无法打开 schema 3 的状态库。若需回退，停止生成器并恢
 |---|---|---|
 | Linux amd64／arm64 二进制 | 推送 `v*` 附注标签；从 `.go-version` 安装 Go，校验依赖，使用 CGO=0 构建。生成 `strmgen_<标签>_linux_<架构>.tar.gz`，每包包含 `strmgen` 和 `config.example.yaml`，另附 `SHA256SUMS.txt`。以标签说明和自动变更记录创建正式 Release | [release.yml](../.github/workflows/release.yml) |
 | Linux amd64／arm64 镜像 | 推送 `main` 或手动运行；需配置 `DOCKERHUB_USERNAME`／`DOCKERHUB_TOKEN` secrets，推送 `<用户名>/strm-generator-go:latest` 与 `:sha-<完整提交 SHA>` | [docker-publish.yml](../.github/workflows/docker-publish.yml) |
-| 仓库质量检查 | push／pull_request；固定 SDK／C 工具链、双架构 smoke、race、治理与工具回归 | [quality.yml](../.github/workflows/quality.yml) |
+| 仓库质量检查 | push／pull_request；固定 SDK／C 工具链、双架构 smoke、race、基础检查与回归测试 | [quality.yml](../.github/workflows/quality.yml) |
 
 二进制使用示例配置和下方相同的运行时 token／路径规则。使用已有镜像时，将
 `STRMGEN_IMAGE` 设置为实际发布的镜像引用；默认 Compose 仍使用本地 `strmgen:local`。

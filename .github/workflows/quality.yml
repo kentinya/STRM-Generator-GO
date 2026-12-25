@@ -7,8 +7,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
@@ -22,7 +20,7 @@ jobs:
         run: python3 scripts/development_environment.py smoke
       - name: Race-enabled Go tests
         run: CC="$PWD/artifacts/dev-env/cc/bin/cc" CGO_ENABLED=1 bash scripts/go-local test -race -count=1 ./...
-      - name: Check committed contracts and tool regressions
+      - name: Run repository checks and test suite
         run: python3 scripts/quality.py
       - name: Check committed patch whitespace
         run: git show --format= --check HEAD

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Current tooling checks, plus real Go gates once product packages exist."""
+"""Run repository checks and Go quality gates."""
 import argparse
 import ast
 import json
@@ -16,11 +16,9 @@ def run(args):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bootstrap", action="store_true")
-    args = parser.parse_args()
+    argparse.ArgumentParser(description=__doc__).parse_args()
     try:
-        run([sys.executable, "scripts/check_governance.py"] + (["--bootstrap"] if args.bootstrap else []))
+        run([sys.executable, "scripts/check_repository.py"])
         run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"])
         for source in [*ROOT.joinpath("scripts").glob("*.py"), *ROOT.joinpath("tests").glob("*.py")]:
             ast.parse(source.read_text(), filename=str(source))
@@ -33,7 +31,7 @@ def main():
             # --no-index returns 1 for a different file even when --check has no diagnostics.
             if patch.returncode not in (0, 1) or patch.stdout or patch.stderr:
                 raise ValueError("Whitespace check failed: " + name + "\n" + patch.stdout + patch.stderr)
-        print("PASS: syntax and preparation file whitespace (includes untracked files)")
+        print("PASS: syntax and required file whitespace (includes untracked files)")
         sources = sorted(p for base in (ROOT / "cmd", ROOT / "internal") for p in base.rglob("*.go"))
         if sources:
             formatted = subprocess.check_output([str(ROOT / "artifacts/dev-env/sdk" / ("go" + (ROOT / ".go-version").read_text().strip()) / "bin/gofmt"), "-l", *map(str, sources)], text=True)

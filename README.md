@@ -285,10 +285,10 @@ export TELEGRAM_CHAT_ID='替换为目标 Chat ID'
 | [部署](docs/deployment.md) | 发布包、Docker / Compose、权限、备份与恢复 |
 | [需求](docs/requirements.md) | 业务规则、扩展名、通知、STRM 协议与比较矩阵 |
 | [架构](docs/architecture.md) | 模块职责、数据流、持久化与并发 |
-| [开发流程](docs/development-workflow.md) | 固定环境、测试、审查和历史记录 |
+| [开发流程](docs/development-workflow.md) | 固定环境、测试、证据和历史记录 |
 | [路线图](docs/roadmap.md) | 已交付能力、验收索引和边界 |
-| [SLICE](SLICE.md) | 最近能力合同与 A 最终验收 |
-| [TASK](TASK.md) | 当前实施任务与历史入口 |
+| [SLICE](SLICE.md) | 历史能力合同与验收 |
+| [TASK](TASK.md) | 交付记录与历史入口 |
 | [AGENTS](AGENTS.md) | 仓库开发约束 |
 | [CLAUDE](CLAUDE.md) | 开发工具入口 |
 
