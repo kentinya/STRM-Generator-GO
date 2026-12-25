@@ -5,7 +5,12 @@ on:
   push:
     branches:
       - main
-  workflow_dispatch:
+  workflow_call:
+    secrets:
+      DOCKERHUB_USERNAME:
+        required: true
+      DOCKERHUB_TOKEN:
+        required: true
 
 jobs:
   build:
@@ -32,8 +37,6 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/strm-generator-go:latest
-            ${{ secrets.DOCKERHUB_USERNAME }}/strm-generator-go:sha-${{ github.sha }}
+          tags: riververtex/strm-generator-go:${{ github.ref == 'refs/heads/main' && 'latest' || github.ref_name }}
           build-args: |
             SOURCE_REVISION=${{ github.sha }}

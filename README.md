@@ -50,17 +50,24 @@ export OPENLIST_TOKEN
 
 ### Docker Compose
 
-以普通用户运行（需 Docker Engine 和 Compose 插件）。仓库未公开可确认的镜像名；
-若已有发布镜像引用，[配置并拉取镜像](docs/deployment.md#使用已发布镜像)，跳过下方 Buildx 构建命令。
+以普通用户运行（需 Docker Engine 和 Compose 插件）。新版镜像使用与 GitHub Release 相同的标签。
+`v1.3.2` 是旧版，只提供对应的提交镜像，下方命令会自动选用。镜像不可用时见[本地构建](docs/deployment.md#构建)。
 
 ```bash
 git clone https://github.com/kentinya/STRM-Generator-GO.git
 cd STRM-Generator-GO
-docker buildx build --load --tag strmgen:local .
 cp deploy/config.example.yaml deploy/config.yaml
 mkdir -p deploy/data/{output,state,locks}
 (umask 077; cp deploy/.env.example deploy/.env)
 printf 'STRMGEN_UID=%s\nSTRMGEN_GID=%s\n' "$(id -u)" "$(id -g)" >> deploy/.env
+version=v1.3.2
+tag="$version"
+if [ "$version" = v1.3.2 ]; then
+  revision=$(git rev-parse --verify "refs/tags/${version}^{commit}") || exit 1
+  tag="sha-$revision"
+fi
+printf 'STRMGEN_IMAGE=riververtex/strm-generator-go:%s\n' "$tag" >> deploy/.env
+docker compose --env-file deploy/.env -f deploy/compose.yaml pull strmgen
 ```
 
 编辑 `deploy/.env`，填入真实 `OPENLIST_TOKEN`（不要提交该文件；[凭证说明](docs/deployment.md#compose-凭证)）。

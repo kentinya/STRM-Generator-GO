@@ -16,6 +16,8 @@
 ## 未发布
 
 - 重整安装、配置和故障排查文档，增加 Compose 和 systemd 持久化凭证示例。
+- Compose 快速开始优先拉取 Docker Hub 镜像，保留本地构建备选方式。
+- 镜像自动发布只更新 `main` 的 `latest` 和 Release 同名版本标签，不再发布逐提交标签。
 - 本机示例改用 OpenList 常用端口 5244，输出与 SQLite 分别置于 `./data/output/` 和 `./data/state/`。
   这不改变现有配置或运行规则。
 

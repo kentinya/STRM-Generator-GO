@@ -5,23 +5,25 @@
 
 ## 使用已发布镜像
 
-仓库的[镜像发布工作流](../.github/workflows/docker-publish.yml)配置了 Docker Hub
-双架构构建，但命名空间来自发布者的 secret。本仓库未公开可确认的完整镜像名。
-如果已经从维护者取得镜像引用，按 README 准备配置、目录和 `deploy/.env`，**跳过本地构建**。
-在 `deploy/.env` 中以 `STRMGEN_IMAGE` 为键填入完整镜像引用（长期部署建议固定到具体 tag 或 digest），再执行：
+公开镜像为 [riververtex/strm-generator-go](https://hub.docker.com/r/riververtex/strm-generator-go/tags)，
+提供 Linux amd64／arm64。自动发布只写两类标签：
 
-```bash
-docker compose --env-file deploy/.env -f deploy/compose.yaml pull strmgen
-```
+- 推送 `main`：[镜像工作流](../.github/workflows/docker-publish.yml)更新 `latest`。
+- 推送版本标签（如 `v1.4.0`）：[Release 工作流](../.github/workflows/release.yml)先发布
+  二进制与校验文件，再发布同名镜像标签。版本发布不会更新 `latest`，也不会生成 `sha-…` 标签。
 
-没有可用引用时，使用下方[本地构建](#构建)。默认镜像名为 `strmgen:local`。
-二进制包与校验文件在 [GitHub Releases](https://github.com/kentinya/STRM-Generator-GO/releases)，
-产物组成见[发布工作流](../.github/workflows/release.yml)。
+优先用与 [GitHub Release](https://github.com/kentinya/STRM-Generator-GO/releases) 相同的标签；
+`latest` 跟随 `main`，不代表最新 Release。旧版 `v1.3.2` 没有同名镜像标签，
+[README](../README.md#docker-compose)会改用已发布的对应提交镜像，不需要重新构建。
+升级时先备份，再替换 `deploy/.env` 中的 `STRMGEN_IMAGE`，拉取镜像并[重建容器](#应用配置变更)。
+版本镜像未发布时可用该版本源码[本地构建](#构建)。
 
 ## 构建
 
 使用仓库的 [Dockerfile](../Dockerfile)。需要 Docker 和 Buildx；首次构建通常需要联网下载
-基础镜像和依赖。构建技术细节见[架构](architecture.md#调度部署与依赖)。
+基础镜像和依赖。若需与某个 Release 一致，先取得该 Git 标签对应的源码再构建。
+构建完成后把 `deploy/.env` 中的 `STRMGEN_IMAGE` 改为 `strmgen:local`，跳过 `pull`，
+其余步骤沿用 [README](../README.md#docker-compose)。构建技术细节见[架构](architecture.md#调度部署与依赖)。
 
 ```bash
 docker buildx build --load --tag strmgen:local .
