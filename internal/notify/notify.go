@@ -1,7 +1,6 @@
 // Package notify renders and delivers the optional Telegram round
 // notification. It is a pure side channel: it never changes file, ownership,
-// counting or scheduling behavior, and it depends only on the Go standard
-// library. The reconciler and storage packages provide structured facts; this
+// counting or scheduling behavior. The caller provides structured facts; this
 // package owns message formatting, the single bounded temporary attachment
 // file and the official Bot API transport.
 package notify
@@ -100,24 +99,4 @@ func UTF16Len(s string) int {
 		}
 	}
 	return n
-}
-
-// TruncateUTF16 cuts s to at most limit UTF-16 code units without splitting a
-// Unicode character. The result is never longer than limit units.
-func TruncateUTF16(s string, limit int) string {
-	if UTF16Len(s) <= limit {
-		return s
-	}
-	n := 0
-	for i, r := range s {
-		width := 1
-		if r > 0xFFFF {
-			width = 2
-		}
-		if n+width > limit {
-			return s[:i]
-		}
-		n += width
-	}
-	return s
 }

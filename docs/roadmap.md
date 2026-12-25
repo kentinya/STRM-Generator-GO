@@ -67,7 +67,12 @@ RO-1..5 全部 PASS，无阻塞项；原最终审查位于 `4ee49b872dba0964de1c
 | 4.5 | 万文件生成／测量与最少样本同步／清理／恢复 | [PASS（最终续审）](https://github.com/kentinya/STRM-Generator-GO/blob/4d16846722f31aa9615494b90df715cf4b5bb6df/docs/task-4.5-b-review-5.md#2026-10-21-续审用户接受历史-unknowntask-pass) |
 | 4.6 | 最少原始扫描与 D-01..08 实际决策，全部 RO 及 Slice Final | [PASS（B3）](https://github.com/kentinya/STRM-Generator-GO/blob/4d16846722f31aa9615494b90df715cf4b5bb6df/docs/task-4.6-b-review-3.md) |
 
-既有隔离环境、媒体原件和三个辅助脚本按[资产清单](https://github.com/kentinya/STRM-Generator-GO/blob/4d16846722f31aa9615494b90df715cf4b5bb6df/docs/slice-4-assets.md)保留，
+历史验收工具与夹具只在固定 Git 检查点查阅，不再随当前源码维护：
+[Task 4.4](https://github.com/kentinya/STRM-Generator-GO/tree/656bfe7a66c32eb47e69ebc92b51d709ba85f0a1/docs/task-4.4-artifacts)、
+[Task 4.5](https://github.com/kentinya/STRM-Generator-GO/tree/656bfe7a66c32eb47e69ebc92b51d709ba85f0a1/docs/task-4.5-artifacts)、
+[Task 4.6](https://github.com/kentinya/STRM-Generator-GO/tree/656bfe7a66c32eb47e69ebc92b51d709ba85f0a1/docs/task-4.6-artifacts)。
+
+原开发机的隔离环境、媒体原件和三个辅助脚本按[资产清单](https://github.com/kentinya/STRM-Generator-GO/blob/4d16846722f31aa9615494b90df715cf4b5bb6df/docs/slice-4-assets.md)保留，
 不因文档清理重建或删除；历史授权不用于新环境操作。旧 4.1–4.3 计划与修复清单从 Git 查看。
 探测启动不等于探测成功；客户端播放、代理和更高规模压力不在合同内。
 当时 ARM64 实机及正式发布为 NOT RUN，不回写历史验收；后续发布状态见本页顶部。

@@ -1210,29 +1210,3 @@ func validateRelativePath(rel string, allowEmpty bool) error {
 	}
 	return nil
 }
-
-// confine retains the pure lexical path check used by unit tests and callers
-// that need a display path. LocalFS operations do not use the resulting path.
-func confine(root, rel string) (string, error) {
-	if err := validateRelativePath(rel, false); err != nil {
-		return "", err
-	}
-	abs, err := filepath.Abs(root)
-	if err != nil {
-		return "", errors.New("cannot resolve output root")
-	}
-	abs = filepath.Clean(abs)
-	target := filepath.Join(abs, filepath.FromSlash(rel))
-	if !isWithin(abs, target) {
-		return "", errors.New("path escapes output root")
-	}
-	return target, nil
-}
-
-func isWithin(parent, child string) bool {
-	rel, err := filepath.Rel(parent, child)
-	if err != nil {
-		return false
-	}
-	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-}

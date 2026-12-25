@@ -5,7 +5,7 @@
 # Both base images are pinned by digest. The build stage cross-compiles from the
 # host architecture ($BUILDPLATFORM) with CGO_ENABLED=0, so the binary is a
 # single static executable for the requested $TARGETARCH. The Go version comes
-# from the repository .go-version (1.27.2) and the runtime dependency set comes
+# from the repository .go-version and the runtime dependency set comes
 # from go.mod/go.sum, which are copied and verified before any source.
 #
 # The runtime stage contains no architecture-specific RUN step: the base image
@@ -16,7 +16,7 @@
 # The image never contains a token, a real configuration, host output, SQLite
 # state, test hooks or the source tree.
 
-FROM --platform=$BUILDPLATFORM golang:1.27.2@sha256:820153096fda4de6ac1b7194d12e416b7dd8f4e9a33d17e0345b111b945162d8 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS build
 
 ARG TARGETOS
 ARG TARGETARCH
@@ -46,7 +46,7 @@ RUN GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
 # Preparation stage: creates the unprivileged account and the default data
 # directories. It runs on the build platform only to author plain files and
 # directory modes; nothing from it is executed in the target image.
-FROM --platform=$BUILDPLATFORM alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc AS prep
+FROM --platform=$BUILDPLATFORM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS prep
 
 RUN addgroup -S -g 10001 strmgen \
  && adduser -S -u 10001 -G strmgen -H -s /sbin/nologin strmgen \
@@ -54,7 +54,7 @@ RUN addgroup -S -g 10001 strmgen \
  && chown 10001:10001 /state /output /tmp/strmgen-locks \
  && chmod 0755 /tmp/strmgen-locks
 
-FROM alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc AS runtime
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS runtime
 
 # Recorded so the image can be tied back to a source revision and target
 # architecture without baking the build context into a layer.
@@ -64,7 +64,7 @@ ARG SOURCE_REVISION=unknown
 LABEL org.opencontainers.image.title="strmgen" \
       org.opencontainers.image.description="OpenList to local STRM generator" \
       org.opencontainers.image.revision="${SOURCE_REVISION}" \
-      org.opencontainers.image.base.name="alpine:3.20" \
+      org.opencontainers.image.base.name="alpine:3.25" \
       com.strmgen.target-arch="${TARGETARCH}"
 
 # CA roots for HTTPS OpenList endpoints. The unprivileged account files and the

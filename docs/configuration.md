@@ -20,7 +20,7 @@
 | `sync.directory_workers` | `4` | 并行处理目录的工作数，范围 `1–32`。 |
 | `sync.atomic_write` | `true` | 原子写入；不能关闭。 |
 | `sync.skip_unchanged` | `true` | 跳过未变化的 STRM；不能关闭。 |
-| `sync.mirror` | `true` | 允许镜像清理，但不会单独启用清理；`false` 不能与 `cleanup.enabled: true` 并用。 |
+| `sync.mirror` | `true` | 仅用于清理配置校验；`false` 禁止 `cleanup.enabled: true`，不切换同步模式。 |
 | `sync.media_extensions` | [内置 11 项](#媒体扩展名) | 所有来源共用的媒体后缀列表。显式设置会替换默认值。 |
 | `sync.subtitles.enabled` | `false` | 补下载[外挂字幕](#外挂字幕)。 |
 | `sync.subtitles.extensions` | `.srt`、`.ass`、`.ssa`、`.vtt` | 显式列表须为上述白名单的非空子集，格式同媒体后缀；启用字幕时不得与媒体后缀重叠。 |
@@ -92,8 +92,14 @@ sync:
 
 ## 清理
 
-**默认关闭。** 开启前先[备份](deployment.md#状态备份与恢复)，核对来源、输出和扩展名列表，再用 `sync --dry-run` 预览。
-启用需要 `cleanup.enabled: true` 且 `sync.mirror: true`：
+**默认关闭。** 关闭清理只需设置 `cleanup.enabled: false` 或省略该字段；此时 `sync.mirror`
+取 `true` 或 `false` 的同步行为相同，包括 STRM 的生成和更新、以及已启用的字幕下载。
+`sync.mirror: false` 只防止误开启清理：与 `cleanup.enabled: true` 同时设置会报配置错误，
+而不是静默关闭清理。
+
+开启清理时，保持 `sync.mirror` 为默认的 `true`，并设置 `cleanup.enabled: true`。
+开启前先[备份](deployment.md#状态备份与恢复)，核对来源、输出和扩展名列表，再用 `sync --dry-run` 预览。
+清理遵循以下规则：
 
 1. **可靠归属**：只处理 SQLite 已登记、远端路径可精确确认、在输出根内且通过类型检查的 STRM 或字幕。
    不自动认领、覆盖或删除未归属文件（包括丢库留下的文件）；移除来源配置不会清扫其历史归属。
@@ -106,6 +112,9 @@ sync:
    删除文件或确认文件已不在后，仅沿该路径移除空父目录，保留输出根和非空目录，不补扫历史空目录。
 
 完整条件见[需求](requirements.md#完整轮与缺失确认)。若远端或权限状态不稳定，先关闭清理再排查。
+
+`sync`（含 `--dry-run`）与 `serve` 的 CLI 摘要用 `invalid_names=` 单列因路径映射校验
+而跳过的入选媒体／启用的入选字幕条目；这不是扩展名过滤或轮次错误，不会单独冻结清理。
 
 ## Telegram 通知
 
@@ -131,4 +140,6 @@ notifications:
 摘要汇总所有来源，分列 STRM 和字幕统计。Telegram 的「扩展名过滤」只计两份有效后缀列表都不匹配的非目录条目，
 与字幕开关无关，和 CLI 的 `filtered=` 不同。文件明细及清理进度只列 STRM；明细多时附文本清单。
 凭证缺失、通知发送失败只记脱敏警告，不影响同步；dry-run、锁忙和取消不发通知。
+若 `TMPDIR` 指向输出根内，或无法安全验证临时清单目录在所有输出根之外，则不创建清单，
+按原发送策略降级为不含明细的摘要，不影响同步。
 消息与附件不包含 token、Chat ID、媒体 URL 或私有绝对路径。[格式与限额](architecture.md#通知旁路)。

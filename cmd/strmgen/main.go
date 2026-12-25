@@ -103,7 +103,7 @@ type roundDeps struct {
 }
 
 // runRound executes exactly one synchronization round through the shared
-// entry point. It acquires the fixed cross-process lock, prepares the output
+// entry point. It acquires the cross-process scope lock, prepares the output
 // roots, opens the ownership store, runs the reconciler and releases every
 // resource before returning. A busy lock is reported as scheduler.Result.Busy
 // and never reaches the reconciler. Startup resource failures (lock resource,
@@ -114,8 +114,11 @@ func runRound(ctx context.Context, deps roundDeps, first bool) (*reconciler.Repo
 	for _, src := range deps.resolved.Sources {
 		outputs = append(outputs, src.Output)
 	}
-	lock, err := reconciler.AcquireLockFor(outputs, deps.resolved.DatabasePath)
+	lock, err := reconciler.AcquireLockFor(ctx, outputs, deps.resolved.DatabasePath)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, scheduler.Result{Err: ctx.Err()}
+		}
 		if errors.Is(err, reconciler.ErrBusy) {
 			return nil, scheduler.Result{Busy: true}
 		}
@@ -381,8 +384,8 @@ func printReport(stdout, stderr io.Writer, report *reconciler.Report, dryRun boo
 	}
 	fmt.Fprintf(stdout, "mode: %s\n", mode)
 	for _, src := range report.Sources {
-		fmt.Fprintf(stdout, "source %d: created=%d updated=%d skipped=%d conflicts=%d filtered=%d errors=%d partial=%t diagnostics_omitted=%d deleted=%d missing=%d reclaimed=%d retained=%d candidates=%d subtitle_downloaded=%d subtitle_skipped=%d subtitle_failed=%d subtitle_deleted=%d subtitle_reclaimed=%d subtitle_candidates=%d\n",
-			src.SourceIndex, src.Created, src.Updated, src.Skipped, src.Conflicts, src.Filtered, src.Errors, src.Partial, src.DiagnosticsOmitted,
+		fmt.Fprintf(stdout, "source %d: created=%d updated=%d skipped=%d conflicts=%d filtered=%d invalid_names=%d errors=%d partial=%t diagnostics_omitted=%d deleted=%d missing=%d reclaimed=%d retained=%d candidates=%d subtitle_downloaded=%d subtitle_skipped=%d subtitle_failed=%d subtitle_deleted=%d subtitle_reclaimed=%d subtitle_candidates=%d\n",
+			src.SourceIndex, src.Created, src.Updated, src.Skipped, src.Conflicts, src.Filtered, src.InvalidNames, src.Errors, src.Partial, src.DiagnosticsOmitted,
 			src.Deleted, src.ConfirmedMissing, src.Reclaimed, src.Retained, src.Candidates,
 			src.SubtitlesDownloaded, src.SubtitlesSkipped, src.SubtitlesFailed, src.SubtitlesDeleted, src.SubtitlesReclaimed, src.SubtitlesCandidates)
 		diagnostics := append([]string(nil), src.Diagnostics...)
@@ -400,11 +403,12 @@ func printReport(stdout, stderr io.Writer, report *reconciler.Report, dryRun boo
 
 // serveSummary aggregates the per-source counters of one serve round.
 type serveSummary struct {
-	created   int
-	updated   int
-	skipped   int
-	deleted   int
-	reclaimed int
+	created      int
+	updated      int
+	skipped      int
+	deleted      int
+	reclaimed    int
+	invalidNames int
 	// subtitle counters stay separate from the STRM counters so the summary
 	// line can distinguish the two pipelines.
 	subtitleDownloaded int
@@ -425,6 +429,7 @@ func summarize(report *reconciler.Report) serveSummary {
 		s.skipped += src.Skipped
 		s.deleted += src.Deleted
 		s.reclaimed += src.Reclaimed
+		s.invalidNames += src.InvalidNames
 		s.subtitleDownloaded += src.SubtitlesDownloaded
 		s.subtitleSkipped += src.SubtitlesSkipped
 		s.subtitleFailed += src.SubtitlesFailed
@@ -444,8 +449,8 @@ func printServeSummary(stdout, stderr io.Writer, event scheduler.Event, report *
 	if !event.Next.IsZero() {
 		next = event.Next.Format(time.RFC3339)
 	}
-	fmt.Fprintf(stdout, "mode: serve result: %s created=%d updated=%d skipped=%d cleanup=%d deleted=%d reclaimed=%d subtitle_downloaded=%d subtitle_skipped=%d subtitle_failed=%d subtitle_deleted=%d subtitle_reclaimed=%d next=%s\n",
-		event.Kind, s.created, s.updated, s.skipped, cleanup, s.deleted, s.reclaimed,
+	fmt.Fprintf(stdout, "mode: serve result: %s created=%d updated=%d skipped=%d cleanup=%d deleted=%d reclaimed=%d invalid_names=%d subtitle_downloaded=%d subtitle_skipped=%d subtitle_failed=%d subtitle_deleted=%d subtitle_reclaimed=%d next=%s\n",
+		event.Kind, s.created, s.updated, s.skipped, cleanup, s.deleted, s.reclaimed, s.invalidNames,
 		s.subtitleDownloaded, s.subtitleSkipped, s.subtitleFailed, s.subtitleDeleted, s.subtitleReclaimed, next)
 	if event.Err != nil && event.Kind != scheduler.Cancelled {
 		fmt.Fprintf(stderr, "serve %s: %s\n", event.Kind, event.Err)

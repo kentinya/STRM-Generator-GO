@@ -23,6 +23,11 @@ python3 scripts/quality.py
 离线安装可传 `install --sdk-archive <固定ZIP>` 和 `install-cc --cc-archive <固定归档>`。
 `smoke` 检查 SDK、标准库和双架构交叉编译，不生成产品二进制或代替 ARM64 原生运行。
 
+[Dependabot](../.github/dependabot.yml) 每周检查 Go 模块、Docker 基础镜像和 GitHub Actions，提出
+更新 PR。更新 Go 工具链时，须同步核对 `.go-version`、`go.mod`、`dev/environment-spec.json`
+中两架构的归档及校验值，以及 `Dockerfile` 中官方构建镜像的多架构摘要；基础镜像版本变更时
+同步核对准备阶段、运行阶段与镜像标签。合并前重跑相应构建和回归，不能只更新单处版本。
+
 ```bash
 CC="$PWD/artifacts/dev-env/cc/bin/cc" CGO_ENABLED=1 bash scripts/go-local test -race -count=1 ./...
 ```
@@ -124,7 +129,7 @@ curl --fail http://127.0.0.1:15244/api/fs/list \
 不能拿已修改配置冒充。外部决定须关联原始字节、正常基准、单变量和当次日志，预测、启动、成功分别报告。
 
 提交前检查 status、完整 diff、未跟踪文件、秘密与空白；显式暂存，不自动 push 或改写历史。
-没有真实 Git 身份时保留未提交状态。核对历史记录时，使用包含对应提交的克隆。
+没有真实 Git 身份时保留未提交状态。
 
 ## 文档维护
 
@@ -137,9 +142,14 @@ curl --fail http://127.0.0.1:15244/api/fs/list \
 
 已完成任务的原合同、计划、报告与审查从以下固定祖先提交查看：
 
+浅克隆（如 `git clone --depth 50`）可能不包含这些提交，本地 `git show` 会失败。
+请使用包含对应提交的完整克隆，或在浅克隆中运行 `git fetch --unshallow` 补齐历史；
+只阅读文档时，也可直接打开[路线图](roadmap.md)中的 GitHub 固定提交链接。
+
 | 内容 | 检查点 | 文件／目录 |
 |---|---|---|
 | Slice 1–4 旧计划、角色经验、Slice 4 A 审查与资产清单 | `4d16846722f31aa9615494b90df715cf4b5bb6df` | `docs/`、`Task/` |
+| Task 4.4–4.6 验收脚本及夹具的最后维护版本 | `656bfe7a66c32eb47e69ebc92b51d709ba85f0a1` | `docs/task-4.4-artifacts/`、`docs/task-4.5-artifacts/`、`docs/task-4.6-artifacts/` |
 | Task 5.1 正式计划、完成报告、首次失败／修复及独立 B 审查 | `85a31337bb1a36bba9198fd8ff77959fc8d151cd` | `TASK.md` |
 | Slice 5 完整原合同与 A 最终审查 | `4ee49b872dba0964de1c62ec11d63b1717221b7a` | `SLICE.md` |
 | Task 6.1 完整计划、完成报告、B 审查、P2 自复核、真实送达记录与 A 首次退回补证 | `89bf67b7868561ab27f307ea88604a65136f4f7f` | `TASK.md`、`SLICE.md` |

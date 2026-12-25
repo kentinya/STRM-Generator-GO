@@ -9,30 +9,30 @@
     "source_sha": "3b28270a4066ea52943a69ecddd850d83f7e8bdc"
   },
   "go": {
-    "version": "1.27.2",
+    "version": "1.27.5",
     "official_tar_archives": {
       "linux-amd64": {
-        "url": "https://go.dev/dl/go1.27.2.linux-amd64.tar.gz",
-        "sha256": "ecbadb99091a3f46e31f5f934b068b1864eafa7995211b39eaddf76996045fe5"
+        "url": "https://go.dev/dl/go1.27.5.linux-amd64.tar.gz",
+        "sha256": "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
       },
       "linux-arm64": {
-        "url": "https://go.dev/dl/go1.27.2.linux-arm64.tar.gz",
-        "sha256": "94f3e30b8e374bc285e7dadc11e0865726b9bc6e85b841ccceaabc0214c6b7c8"
+        "url": "https://go.dev/dl/go1.27.5.linux-arm64.tar.gz",
+        "sha256": "6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb"
       }
     },
     "archives": {
       "linux-amd64": {
-        "url": "https://proxy.golang.org/golang.org/toolchain/@v/v0.0.1-go1.27.2.linux-amd64.zip",
-        "sha256": "3a467ed067f27cd55bf3a702f8e2bf12479f53c9d8ae0de548f48ebcb3c67796",
-        "module_h1": "h1:N6Xv/1OLzI0jVVkUwkrxHRZc/GCTARUo6idcngKwlDE=",
-        "prefix": "golang.org/toolchain@v0.0.1-go1.27.2.linux-amd64",
+        "url": "https://proxy.golang.org/golang.org/toolchain/@v/v0.0.1-go1.27.5.linux-amd64.zip",
+        "sha256": "4759eb3a2fe575e774414e1d470f4ba6306dabcd41721064d788ef09836a1476",
+        "module_h1": "h1:sPYjVmg/vHAi/rEghTfQ5CSKqd8QbAv6L5gH4KGPkms=",
+        "prefix": "golang.org/toolchain@v0.0.1-go1.27.5.linux-amd64",
         "format": "zip"
       },
       "linux-arm64": {
-        "url": "https://proxy.golang.org/golang.org/toolchain/@v/v0.0.1-go1.27.2.linux-arm64.zip",
-        "sha256": "b5d2cb7bfe76d9cb10141eff26ad2c591c752bce8bf4dd9f24521bb6b5994dfb",
-        "module_h1": "h1:ZPmpRXAGb18VzsgBfc7C1IiDkORwc8GE7uU914Sto/U=",
-        "prefix": "golang.org/toolchain@v0.0.1-go1.27.2.linux-arm64",
+        "url": "https://proxy.golang.org/golang.org/toolchain/@v/v0.0.1-go1.27.5.linux-arm64.zip",
+        "sha256": "925e6c32e83fc4081e5728484cfb43feefb530e39d38ee355a9753dba7d0993e",
+        "module_h1": "h1:xqtd9UKflCdYzddKKf91/hK230lMTqlPHPimV/aLMlw=",
+        "prefix": "golang.org/toolchain@v0.0.1-go1.27.5.linux-arm64",
         "format": "zip"
       }
     }
@@ -41,6 +41,7 @@
     ".editorconfig",
     ".env.example",
     ".gitattributes",
+    ".github/dependabot.yml",
     ".github/workflows/quality.yml",
     ".gitignore",
     ".go-version",

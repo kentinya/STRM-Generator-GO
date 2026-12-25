@@ -416,11 +416,25 @@ def scenario_repeat_and_compare(h, results):
     cfg = h.config("repeat", api, [("/Movies", root)], db)
     check(h.run(cfg).returncode == 0, "initial sync failed")
     before = snapshot(root)
+    before_repeat = read_db(db)
 
-    repeat = h.run(cfg)
+    # A stable round commits its epoch, but cannot require any per-file
+    # ownership UPDATE (including Count=0 -> 0 or an unchanged UPSERT).
+    with sqlite3.connect(db) as conn:
+        conn.execute("""CREATE TRIGGER reject_repeat_owner_update BEFORE UPDATE ON ownership
+                        BEGIN SELECT RAISE(ABORT, 'unnecessary ownership update'); END""")
+    try:
+        repeat = h.run(cfg)
+    finally:
+        with sqlite3.connect(db) as conn:
+            conn.execute("DROP TRIGGER reject_repeat_owner_update")
     check(repeat.returncode == 0, f"repeat exit {repeat.returncode}: {repeat.stderr}")
     check("skipped=4" in repeat.stdout and "created=0" in repeat.stdout, f"repeat summary: {repeat.stdout}")
     check(snapshot(root) == before, "repeat run changed bytes or mtime")
+    after_repeat = read_db(db)
+    check(after_repeat["ownership"] == before_repeat["ownership"]
+          and after_repeat["rounds"][0][1] == before_repeat["rounds"][0][1] + 1,
+          "stable round did not preserve ownership and commit exactly once")
 
     # Same SHA-1, different Size -> skip with an anomaly, no rewrite.
     sample = next(entry for entry in dirs["/Movies"] if entry["name"] == "Sample.mkv")
@@ -1055,8 +1069,8 @@ def scenario_api_and_limits(h, results):
         hh_size.cleanup()
         observed[f"optional_size_{case_name}"] = valid_size.returncode
 
-    # A batch of invalid names bounds diagnostics rather than retaining one
-    # message per object; the directory still fails without a success round.
+    # A batch of invalid names is skipped with bounded diagnostics. Even if
+    # every file is rejected, the complete listing still permits a commit.
     hh_diag = Harness(h.binary, h.workdir / "diagnostics-bounded")
     invalid_entries = [{"name": f"bad{i}/A.mkv", "is_dir": False, "size": 1} for i in range(150)]
     api_diag, _ = hh_diag.server(directories={"/Movies": invalid_entries})
@@ -1064,16 +1078,21 @@ def scenario_api_and_limits(h, results):
     db_diag = hh_diag.workdir / "db.sqlite"
     cfg_diag = hh_diag.config("diagnostics", api_diag, [("/Movies", root_diag)], db_diag)
     diag_result = hh_diag.run(cfg_diag)
-    check(diag_result.returncode == 1, f"invalid-name batch must fail: {diag_result.returncode}")
-    check("errors=150" in diag_result.stdout and "diagnostics_omitted=51" in diag_result.stdout,
+    check(diag_result.returncode == 0, f"invalid-name batch must not fail: {diag_result.returncode}")
+    check("invalid_names=150" in diag_result.stdout and "errors=0" in diag_result.stdout
+          and "partial=false" in diag_result.stdout and "diagnostics_omitted=50" in diag_result.stdout,
           f"batch diagnostics were not counted/bounded: {diag_result.stdout}")
     diagnostic_lines = [line for line in diag_result.stderr.splitlines() if line.startswith("source 0:")]
-    check(len(diagnostic_lines) == 100, f"expected 100 sampled diagnostics, got {len(diagnostic_lines)}")
-    check(read_db(db_diag)["rounds"] == [] and not root_diag.exists(),
-          "invalid-name batch produced output or a successful round")
+    check(diagnostic_lines == ["source 0: invalid file name skipped"] * 100,
+          "expected 100 sampled diagnostics without echoing rejected names")
+    diag_db = read_db(db_diag)
+    check([epoch for _, epoch in diag_db["rounds"]] == [1]
+          and not diag_db["ownership"] and not root_diag.exists(),
+          "invalid-name batch did not commit a round without output or ownership")
     db_diag_before = db_diag.read_bytes()
     dry_diag = hh_diag.run(cfg_diag, dry_run=True)
-    check(dry_diag.returncode == 1, "dry-run should report the same invalid-name failure")
+    check(dry_diag.returncode == 0 and "invalid_names=150" in dry_diag.stdout,
+          "dry-run should report the same invalid-name skips")
     check(not root_diag.exists() and db_diag.read_bytes() == db_diag_before,
           "dry-run invalid-name batch changed output or database")
     observed["bounded_diagnostics"] = diag_result.returncode
@@ -1390,6 +1409,17 @@ def scenario_multiprocess(h, results):
     check(entered.wait(timeout=15), "first process never reached the barrier")
     root_before = snapshot_tree(root1)
 
+    # Unrelated roots and databases must finish while the holder is still in
+    # its round. Reuse the server (but not its one-shot barrier).
+    independent = h.workdir / "independent" / "out"
+    independent_db = h.workdir / "independent.sqlite"
+    independent_cfg = h.config("independent", api, [("/Movies", independent)], independent_db)
+    parallel = h.run(independent_cfg, timeout=10)
+    check(parallel.returncode == 0 and "created=4" in parallel.stdout and proc1.poll() is None,
+          f"independent instance did not finish during the held round: {parallel.returncode} {parallel.stderr}")
+    check([epoch for _, epoch in read_db(independent_db)["rounds"]] == [1],
+          "independent instance did not commit")
+
     # Same physical output, but a different database, TMPDIR and attempted
     # lock override must all contend for the same production lock namespace.
     db2 = h.workdir / "second.sqlite"
@@ -1402,6 +1432,19 @@ def scenario_multiprocess(h, results):
     check("another sync is already running" in second.stderr, f"busy message missing: {second.stderr}")
     check(not db2.exists(), "excluded process created a database")
     check(snapshot_tree(root1) == root_before, "excluded process changed the shared output root")
+
+    # A different set of outputs must still conflict on the common member,
+    # and a busy round must not start work on its other member.
+    extra = h.workdir / "extra" / "out"
+    partial_cfg = h.config("partial-overlap", api, [("/Movies", extra), ("/Movies", root1)], db2)
+    partial = h.run(partial_cfg, timeout=10, dry_run=True)
+    check(partial.returncode == 1 and "another sync is already running" in partial.stderr
+          and not extra.exists() and not db2.exists(), "partially overlapping dry-run was not excluded")
+
+    shared_db_cfg = h.config("shared-db", api, [("/Movies", extra)], db1)
+    shared_db = h.run(shared_db_cfg, timeout=10)
+    check(shared_db.returncode == 1 and "another sync is already running" in shared_db.stderr
+          and not extra.exists(), "a different output using the active database was not excluded")
 
     # A true ancestor and a true child output range are excluded too.
     ancestor = root1.parent
@@ -1437,14 +1480,15 @@ def scenario_multiprocess(h, results):
     check(proc1.returncode == 0, f"first process failed: {proc1.returncode} {err1}")
     check("created=4" in out1, f"first process summary: {out1}")
 
-    # After normal exit a different output/database can take the shared lock.
-    root2 = h.workdir / "after-release" / "out"
-    cfg2 = h.config("after-release", api, [("/Movies", root2)], db2)
-    again = h.run(cfg2, timeout=60)
-    check(again.returncode == 0, f"rerun after release failed: {again.returncode} {again.stderr}")
+    # After normal exit the original scope can be acquired again.
+    again = h.run(cfg1, timeout=60)
+    check(again.returncode == 0 and "skipped=4" in again.stdout,
+          f"rerun after release failed: {again.returncode} {again.stderr}")
     results["multiprocess"] = {"second_exit": second.returncode, "ancestor_exit": third.returncode,
                                "subdir_exit": fourth.returncode, "alias_exit": fifth.returncode,
                                "symlink_alias_exit": sixth.returncode,
+                               "parallel_exit": parallel.returncode, "partial_overlap_exit": partial.returncode,
+                               "shared_database_exit": shared_db.returncode,
                                "rerun_exit": again.returncode}
 
 
@@ -1602,8 +1646,8 @@ def scenario_fault_recovery(h, results):
     observed["after_oversized_lock_release"] = large_lock_release.returncode
     h6.cleanup()
 
-    # SIGKILL releases the kernel flock without unlinking/replacing the shared
-    # lock file, and the next process can acquire it normally.
+    # SIGKILL releases the kernel flocks. The next process can claim the same
+    # output and database even if the killed process left a lease file.
     h7 = Harness(h.binary, h.workdir / "sigkill")
     kill_barrier = threading.Event()
     kill_entered = threading.Event()
@@ -1635,7 +1679,7 @@ def scenario_fault_recovery(h, results):
     # Lower the CLI child's file-size soft limit after DB setup but before its
     # first STRM publish. With SIGXFSZ ignored, the real write returns EFBIG;
     # LocalFS must remove the temporary file, leave no target/ownership, and
-    # allow a normal retry after the process releases the global flock.
+    # allow a normal retry after the process releases its scope lock.
     h8 = Harness(h.binary, h.workdir / "temporary-write-failure")
     write_barrier = threading.Event()
     write_entered = threading.Event()
@@ -2356,9 +2400,11 @@ def scenario_mirror_cleanup(h, results):
     def remove_name(dirs, name):
         dirs["/Movies"] = [entry for entry in dirs["/Movies"] if entry["name"] != name]
 
-    # Main path: three committed complete rounds qualify, a dry-run only previews,
-    # and the next real sync prunes the empty parents of the deleted STRM.
+    # Main path: a persistent invalid file name does not block creation or
+    # the three committed missing counts. Dry-run still only previews and
+    # the next real sync prunes the empty parents of the deleted STRM.
     hh, api, dirs, root, db, cfg = setup("cleanup-main")
+    dirs["/Movies"].append({"name": "Bad\x01Name.mkv", "is_dir": False, "size": 1})
     item = dirs["/Movies"].pop(0)
     dirs["/Movies"].append({"name": "Series", "is_dir": True})
     dirs["/Movies/Series"] = [{"name": "Season", "is_dir": True}]
@@ -2368,14 +2414,15 @@ def scenario_mirror_cleanup(h, results):
     check(dry.returncode == 0 and "created=2" in dry.stdout, f"cleanup dry-run: {dry.stdout} {dry.stderr}")
     check(not root.exists() and not db.exists(), "cleanup dry-run created state")
     first = hh.run(cfg)
-    check(first.returncode == 0 and "created=2" in first.stdout, f"cleanup seed: {first.stdout} {first.stderr}")
+    check(first.returncode == 0 and "created=2" in first.stdout and "invalid_names=1" in first.stdout,
+          f"cleanup seed: {first.stdout} {first.stderr}")
     (root / "unrelated-empty").mkdir()
     remove_name(dirs, "Series")
     del dirs["/Movies/Series"]
     del dirs["/Movies/Series/Season"]
     for round_number in range(1, 4):
         run = hh.run(cfg)
-        check(run.returncode == 0 and "deleted=0" in run.stdout,
+        check(run.returncode == 0 and "deleted=0" in run.stdout and "invalid_names=1" in run.stdout,
               f"missing round {round_number}: {run.stdout} {run.stderr}")
         check((root / rel).exists(), f"round {round_number} deleted the target early")
         details = ownership_details(db)
@@ -2391,7 +2438,7 @@ def scenario_mirror_cleanup(h, results):
     check(db.read_bytes() == before_db and read_db(db)["rounds"] == before_rounds,
           "preview changed the database")
     fourth = hh.run(cfg)
-    check(fourth.returncode == 0 and "deleted=1" in fourth.stdout,
+    check(fourth.returncode == 0 and "deleted=1" in fourth.stdout and "invalid_names=1" in fourth.stdout,
           f"qualified delete: {fourth.stdout} {fourth.stderr}")
     check(not (root / "Series").exists(), "qualified target or its empty parents still exist")
     check((root / "B.strm").exists(), "unrelated target was removed")

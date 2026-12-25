@@ -230,7 +230,11 @@ type SourceResult struct {
 	// extension matches neither the resolved media list nor the resolved
 	// subtitle list. Telegram uses this count; the feature switch and the
 	// directory/download results never change it.
-	ExtensionFiltered  int
+	ExtensionFiltered int
+	// InvalidNames counts selected media and enabled subtitle entries skipped
+	// before observation because their names cannot map to a safe local path.
+	// These skips are diagnostic only; they do not make the round partial.
+	InvalidNames       int
 	Errors             int
 	Partial            bool
 	Diagnostics        []string
@@ -620,7 +624,7 @@ func (s *Syncer) handleDirectory(ctx context.Context, src Source, dir, relDir st
 		}
 		rel, err := pathmap.LocalRelative(relDir, entry.Name)
 		if err != nil {
-			res.Errors++
+			res.InvalidNames++
 			res.addDiagnostic("invalid file name skipped")
 			continue
 		}
@@ -645,7 +649,7 @@ func (s *Syncer) handleDirectory(ctx context.Context, src Source, dir, relDir st
 		if conflicted[c.rel] {
 			continue
 		}
-		ok, err := s.handleFile(ctx, src, dir, relDir, c.entry, epoch, res)
+		ok, err := s.handleFile(ctx, src, dir, c.rel, c.entry, epoch, res)
 		if err != nil {
 			return err
 		}
@@ -673,7 +677,7 @@ func (s *Syncer) handleDirectorySubtitles(ctx context.Context, src Source, dir, 
 		}
 		rel, err := pathmap.SubtitleRelative(relDir, entry.Name)
 		if err != nil {
-			res.Errors++
+			res.InvalidNames++
 			res.addDiagnostic("invalid subtitle name skipped")
 			continue
 		}
@@ -690,21 +694,16 @@ func (s *Syncer) handleDirectorySubtitles(ctx context.Context, src Source, dir, 
 	return nil
 }
 
-// handleFile reconciles one media candidate. The boolean return reports a
-// usable result for this round: the target was newly published, updated, or
+// handleFile reconciles one media candidate with its already validated
+// relative path. The boolean return reports a usable result for this round:
+// the target was newly published, updated, or
 // confirmed as a valid and reliably owned unchanged file, and every ownership
 // step of that action completed. A dry-run reports the same expected
 // usability from its preview decisions. The counters of an action that
 // already happened keep standing even when a later directory or ownership
 // step fails, but such an incomplete action never becomes the usable result
 // the subtitle eligibility consumes.
-func (s *Syncer) handleFile(ctx context.Context, src Source, dir, relDir string, entry openlist.Entry, epoch int64, res *SourceResult) (bool, error) {
-	rel, err := pathmap.LocalRelative(relDir, entry.Name)
-	if err != nil {
-		res.Errors++
-		res.addDiagnostic("invalid file name skipped")
-		return false, nil
-	}
+func (s *Syncer) handleFile(ctx context.Context, src Source, dir, rel string, entry openlist.Entry, epoch int64, res *SourceResult) (bool, error) {
 	remotePath := config.JoinRemote(dir, entry.Name)
 	url, err := pathmap.StableURL(s.opts.PublicPrefix, remotePath)
 	if err != nil {

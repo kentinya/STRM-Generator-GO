@@ -47,8 +47,10 @@ services:
       - "${STRMGEN_OUTPUT:-./data/output}:/output"
       # SQLite database, its -wal/-shm/-journal sidecars and dry-run snapshots.
       - "${STRMGEN_STATE:-./data/state}:/state"
-      # Fixed lock namespace. Every instance that shares an output MUST mount
-      # the exact same host directory here and use the same UID/GID.
+      # Fixed lock namespace, scoped by output ranges and SQLite files. Every
+      # instance that shares output or state MUST mount the exact same host
+      # directory here, keep consistent output mounts, and use the same UID/GID.
+      # Independent instances can use separate lock mounts.
       - "${STRMGEN_LOCK_DIR:-./data/locks}:/tmp/strmgen-locks"
     # Bounded, ephemeral temporary filesystem. It shadows only the container's
     # own scratch space; the lock bind mount above is re-mounted inside it.

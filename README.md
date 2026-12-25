@@ -16,14 +16,15 @@ flowchart LR
 ## 快速开始
 
 先准备 OpenList API token、一个可读的源目录，以及 Jellyfin 能访问的稳定 `/d/` 地址。
-要求临时签名的挂载不适用。建议先选一个小目录试跑；清理默认关闭。
+要求临时签名的挂载不适用。建议先选一个小目录试跑；清理由 `cleanup.enabled` 控制，默认关闭。
+`sync.mirror: false` 只禁止开启[清理](docs/configuration.md#清理)，不改变生成或更新行为。
 
 ### 下载二进制
 
 在一个新建的安装目录中执行（需 `curl`、`tar` 和 `sha256sum`，无需 Go）：
 
 ```bash
-version=v1.3.2
+version=v1.3.3
 case "$(uname -m)" in
   x86_64) arch=amd64 ;;
   aarch64|arm64) arch=arm64 ;;
@@ -50,8 +51,8 @@ export OPENLIST_TOKEN
 
 ### Docker Compose
 
-以普通用户运行（需 Docker Engine 和 Compose 插件）。新版镜像使用与 GitHub Release 相同的标签。
-`v1.3.2` 是旧版，只提供对应的提交镜像，下方命令会自动选用。镜像不可用时见[本地构建](docs/deployment.md#构建)。
+以普通用户运行（需 Docker Engine 和 Compose 插件）。镜像使用与 GitHub Release 相同的版本标签。
+镜像不可用时见[本地构建](docs/deployment.md#构建)。
 
 ```bash
 git clone https://github.com/kentinya/STRM-Generator-GO.git
@@ -60,13 +61,8 @@ cp deploy/config.example.yaml deploy/config.yaml
 mkdir -p deploy/data/{output,state,locks}
 (umask 077; cp deploy/.env.example deploy/.env)
 printf 'STRMGEN_UID=%s\nSTRMGEN_GID=%s\n' "$(id -u)" "$(id -g)" >> deploy/.env
-version=v1.3.2
-tag="$version"
-if [ "$version" = v1.3.2 ]; then
-  revision=$(git rev-parse --verify "refs/tags/${version}^{commit}") || exit 1
-  tag="sha-$revision"
-fi
-printf 'STRMGEN_IMAGE=riververtex/strm-generator-go:%s\n' "$tag" >> deploy/.env
+version=v1.3.3
+printf 'STRMGEN_IMAGE=riververtex/strm-generator-go:%s\n' "$version" >> deploy/.env
 docker compose --env-file deploy/.env -f deploy/compose.yaml pull strmgen
 ```
 

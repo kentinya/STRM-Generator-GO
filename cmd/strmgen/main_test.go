@@ -499,7 +499,7 @@ func TestLockBusyMessageDoesNotEchoConfiguredPaths(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "PRIVATE_OUTPUT_MARKER")
 	db := filepath.Join(t.TempDir(), "PRIVATE_DB_MARKER", "db.sqlite")
 	cfg := writeConfig(t, ts.URL, root, db)
-	lock, err := reconciler.AcquireLockFor([]string{root}, db)
+	lock, err := reconciler.AcquireLockFor(t.Context(), []string{root}, db)
 	if err != nil {
 		t.Fatalf("acquire test lock: %v", err)
 	}

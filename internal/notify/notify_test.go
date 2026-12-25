@@ -74,7 +74,7 @@ func TestEscapeTextEscapesControlAndBidiCharacters(t *testing.T) {
 	}
 }
 
-func TestUTF16LenAndTruncation(t *testing.T) {
+func TestUTF16Len(t *testing.T) {
 	if got := UTF16Len("abc"); got != 3 {
 		t.Fatalf("UTF16Len(bmp) = %d", got)
 	}
@@ -85,16 +85,25 @@ func TestUTF16LenAndTruncation(t *testing.T) {
 	if got := UTF16Len(s); got != 20 {
 		t.Fatalf("UTF16Len(mixed) = %d", got)
 	}
-	if got := TruncateUTF16(s, 11); got != strings.Repeat("a", 9)+"🎬" || UTF16Len(got) != 11 {
-		t.Fatalf("TruncateUTF16 split a character: %q (%d)", got, UTF16Len(got))
-	}
-	// A limit of 10 cannot fit the astral character: the prefix keeps the
-	// complete nine ASCII characters and never splits the emoji.
-	if got := TruncateUTF16(s, 10); got != strings.Repeat("a", 9) || UTF16Len(got) != 9 {
-		t.Fatalf("TruncateUTF16 = %q (%d)", got, UTF16Len(got))
-	}
-	if got := TruncateUTF16(s, 100); got != s {
-		t.Fatalf("TruncateUTF16 changed a fitting string")
+}
+
+func TestFitHTMLTextTruncatesAtWholeCharactersAndEntities(t *testing.T) {
+	prefix := strings.Repeat("a", 9)
+	input := prefix + "🎬&" + strings.Repeat("b", 9)
+	for _, tc := range []struct {
+		limit int
+		want  string
+		fits  bool
+	}{
+		{11, prefix, false}, // the omission marker leaves only one unit for the emoji
+		{12, prefix + "🎬", false},
+		{16, prefix + "🎬", false}, // insufficient room for the whole &amp; entity
+		{17, prefix + "🎬&amp;", false},
+		{25, prefix + "🎬&amp;" + strings.Repeat("b", 9), true},
+	} {
+		if got, fits := fitHTMLText(input, tc.limit); got != tc.want || fits != tc.fits {
+			t.Errorf("fitHTMLText at %d = %q, %v; want %q, %v", tc.limit, got, fits, tc.want, tc.fits)
+		}
 	}
 }
 

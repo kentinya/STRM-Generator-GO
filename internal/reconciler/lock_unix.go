@@ -9,13 +9,17 @@ import (
 )
 
 func flockExclusive(f *os.File) error {
-	err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	return tryFlock(f, syscall.LOCK_EX)
+}
+
+func flockShared(f *os.File) error {
+	return tryFlock(f, syscall.LOCK_SH)
+}
+
+func tryFlock(f *os.File, mode int) error {
+	err := syscall.Flock(int(f.Fd()), mode|syscall.LOCK_NB)
 	if errors.Is(err, syscall.EWOULDBLOCK) {
 		return ErrBusy
 	}
 	return err
-}
-
-func flockUnlock(f *os.File) error {
-	return syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 }

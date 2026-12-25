@@ -774,7 +774,7 @@ func (s *Store) Lookup(sourceKey, relativePath string) (Ownership, bool, error) 
 // RecordOwnership registers a file that was successfully published or
 // reconfirmed. It must only be called after the target is visible on disk. The
 // mapping is refreshed and any previous missing evidence is cleared: an
-// observed file is present, not missing.
+// observed file is present, not missing. An unchanged row needs no write.
 func (s *Store) RecordOwnership(ctx context.Context, o Ownership, epoch int64) error {
 	if s.readOnly {
 		return errors.New("store is read-only")
@@ -787,7 +787,12 @@ func (s *Store) RecordOwnership(ctx context.Context, o Ownership, epoch int64) e
 			remote_path = CASE WHEN excluded.remote_path = '' THEN ownership.remote_path ELSE excluded.remote_path END,
 			missing_count = 0,
 			missing_round = 0,
-			file_type = excluded.file_type`,
+			file_type = excluded.file_type
+		 WHERE ownership.absolute_path IS NOT excluded.absolute_path
+		    OR (excluded.remote_path <> '' AND ownership.remote_path IS NOT excluded.remote_path)
+		    OR ownership.file_type IS NOT excluded.file_type
+		    OR ownership.missing_count IS NOT 0
+		    OR ownership.missing_round IS NOT 0`,
 		o.SourceKey, o.RelativePath, o.AbsolutePath, o.RemotePath, epoch, o.FileType,
 	)
 	return err
@@ -811,10 +816,12 @@ func (s *Store) ClearMissing(ctx context.Context, sourceKey, relativePath string
 	var result ClearResult
 	var prior sql.NullInt64
 	var fileType FileType
+	var needsClear bool
 	err := s.db.QueryRowContext(ctx,
-		`SELECT missing_count, file_type FROM ownership WHERE source_key = ? AND relative_path = ?`,
+		`SELECT missing_count, file_type, (missing_count IS NOT 0 OR missing_round IS NOT 0)
+		 FROM ownership WHERE source_key = ? AND relative_path = ?`,
 		sourceKey, relativePath,
-	).Scan(&prior, &fileType)
+	).Scan(&prior, &fileType, &needsClear)
 	if err == nil {
 		result.RowFound = true
 		result.PriorMissing = prior.Int64
@@ -822,12 +829,17 @@ func (s *Store) ClearMissing(ctx context.Context, sourceKey, relativePath string
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return ClearResult{}, err
 	}
-	if _, err := s.db.ExecContext(ctx,
-		`UPDATE ownership SET missing_count = 0, missing_round = 0
-		 WHERE source_key = ? AND relative_path = ?`,
-		sourceKey, relativePath,
-	); err != nil {
-		return ClearResult{}, err
+	// Most observations refer to owned rows with no missing evidence, or
+	// to new files. Avoid a durable transaction in both cases. Still drop
+	// any pending miss in the private workspace below, even on a no-op.
+	if needsClear {
+		if _, err := s.db.ExecContext(ctx,
+			`UPDATE ownership SET missing_count = 0, missing_round = 0
+			 WHERE source_key = ? AND relative_path = ?`,
+			sourceKey, relativePath,
+		); err != nil {
+			return ClearResult{}, err
+		}
 	}
 	if s.scratch != nil {
 		if _, err := s.scratch.ExecContext(ctx,
@@ -1002,18 +1014,6 @@ func (s *Store) AddPendingMissing(ctx context.Context, sourceKey string, entries
 		}
 	}
 	return tx.Commit()
-}
-
-// PendingMissing reports the number of missing observations staged for a
-// source in the current round.
-func (s *Store) PendingMissing(ctx context.Context, sourceKey string) (int64, error) {
-	if s.scratch == nil {
-		return 0, nil
-	}
-	var count int64
-	err := s.scratch.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM missing WHERE source_key = ?`, sourceKey).Scan(&count)
-	return count, err
 }
 
 // NextEpoch returns the next round number for a source.

@@ -37,13 +37,16 @@ type BoundDir struct {
 }
 
 type inode struct {
-	device uint64
-	number uint64
+	Device uint64
+	Number uint64
 }
 
-type pathIdentity struct {
-	inodes     []inode
-	components []string
+// PathScope records a validated path and the physical identities of its
+// existing ancestors, including the final object if it exists. The remaining
+// components locate a not-yet-created suffix relative to the last ancestor.
+type PathScope struct {
+	Inodes     []inode
+	Components []string
 }
 
 // BindDir verifies every existing component without following a symlink and
@@ -191,27 +194,33 @@ func (b *BoundDir) Close() error {
 // symlink/non-directory components instead of resolving through them. Missing
 // suffixes are compared relative to their last existing pinned ancestor.
 func PathsOverlap(a, b string) (bool, error) {
-	left, err := inspectPath(a)
+	left, err := DirectoryScope(a)
 	if err != nil {
 		return false, err
 	}
-	right, err := inspectPath(b)
+	right, err := DirectoryScope(b)
 	if err != nil {
 		return false, err
 	}
-	for i, leftID := range left.inodes {
-		for j, rightID := range right.inodes {
+	return left.Overlaps(right), nil
+}
+
+// Overlaps compares path scopes without reopening paths in either process's
+// mount namespace. A shared inode anchors the remaining component comparison.
+func (left PathScope) Overlaps(right PathScope) bool {
+	for i, leftID := range left.Inodes {
+		for j, rightID := range right.Inodes {
 			if leftID != rightID {
 				continue
 			}
-			leftSuffix := left.components[i:]
-			rightSuffix := right.components[j:]
+			leftSuffix := left.Components[i:]
+			rightSuffix := right.Components[j:]
 			if componentPrefix(leftSuffix, rightSuffix) || componentPrefix(rightSuffix, leftSuffix) {
-				return true, nil
+				return true
 			}
 		}
 	}
-	return false, nil
+	return false
 }
 
 // DirectoryContainsPath reports whether target is physically inside dir. The
@@ -219,7 +228,7 @@ func PathsOverlap(a, b string) (bool, error) {
 // resolved without following symlinks and the final component is compared as
 // a name relative to the shared physical ancestor.
 func DirectoryContainsPath(dir, target string) (bool, error) {
-	rootInfo, err := inspectPath(dir)
+	rootInfo, err := DirectoryScope(dir)
 	if err != nil {
 		return false, err
 	}
@@ -232,17 +241,17 @@ func DirectoryContainsPath(dir, target string) (bool, error) {
 	if err := validComponent(targetName); err != nil {
 		return false, errors.New("target has an unsafe final component")
 	}
-	parentInfo, err := inspectPath(targetParent)
+	parentInfo, err := DirectoryScope(targetParent)
 	if err != nil {
 		return false, err
 	}
-	parentComponents := append(append([]string(nil), parentInfo.components...), targetName)
-	for i, rootID := range rootInfo.inodes {
-		for j, parentID := range parentInfo.inodes {
+	parentComponents := append(parentInfo.Components, targetName)
+	for i, rootID := range rootInfo.Inodes {
+		for j, parentID := range parentInfo.Inodes {
 			if rootID != parentID {
 				continue
 			}
-			rootSuffix := rootInfo.components[i:]
+			rootSuffix := rootInfo.Components[i:]
 			parentSuffix := parentComponents[j:]
 			if componentPrefix(rootSuffix, parentSuffix) {
 				return true, nil
@@ -250,6 +259,45 @@ func DirectoryContainsPath(dir, target string) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// FileScope is DirectoryScope's counterpart for a regular file that may not
+// exist yet. Including an existing final inode also recognizes file aliases.
+func FileScope(path string) (PathScope, error) {
+	abs, err := absoluteClean(path)
+	if err != nil {
+		return PathScope{}, err
+	}
+	parent, name := filepath.Dir(abs), filepath.Base(abs)
+	if err := validComponent(name); err != nil {
+		return PathScope{}, err
+	}
+	scope, err := DirectoryScope(parent)
+	if err != nil {
+		return PathScope{}, err
+	}
+	scope.Components = append(scope.Components, name)
+	if len(scope.Inodes) < len(scope.Components) {
+		return scope, nil // a parent component is missing
+	}
+	dir, err := OpenDir(parent, false, 0)
+	if err != nil {
+		return PathScope{}, err
+	}
+	defer dir.Close()
+	info, err := dir.Lstat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return scope, nil
+	}
+	if err != nil || !info.Mode().IsRegular() {
+		return PathScope{}, errors.New("file scope must name a regular file")
+	}
+	id, err := identity(info)
+	if err != nil {
+		return PathScope{}, err
+	}
+	scope.Inodes = append(scope.Inodes, id)
+	return scope, nil
 }
 
 // OpenDir opens an absolute directory path one component at a time with
@@ -552,20 +600,22 @@ func absoluteClean(path string) (string, error) {
 	return filepath.Clean(abs), nil
 }
 
-func inspectPath(path string) (pathIdentity, error) {
+// DirectoryScope inspects existing directories without following symlinks.
+// It does not create missing components.
+func DirectoryScope(path string) (PathScope, error) {
 	abs, err := absoluteClean(path)
 	if err != nil {
-		return pathIdentity{}, err
+		return PathScope{}, err
 	}
 	parts := splitAbsolute(abs)
 	fd, err := unix.Open(string(filepath.Separator), unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return pathIdentity{}, errors.New("cannot open filesystem root")
+		return PathScope{}, errors.New("cannot open filesystem root")
 	}
 	rootID, err := identityFD(fd)
 	if err != nil {
 		_ = unix.Close(fd)
-		return pathIdentity{}, err
+		return PathScope{}, err
 	}
 	ids := []inode{rootID}
 	currentFD := fd
@@ -574,23 +624,23 @@ func inspectPath(path string) (pathIdentity, error) {
 			unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
 		if errors.Is(openErr, unix.ENOENT) {
 			_ = unix.Close(currentFD)
-			return pathIdentity{inodes: ids, components: parts}, nil
+			return PathScope{Inodes: ids, Components: parts}, nil
 		}
 		if openErr != nil {
 			_ = unix.Close(currentFD)
-			return pathIdentity{}, safePathError("inspect directory path", openErr)
+			return PathScope{}, safePathError("inspect directory path", openErr)
 		}
 		_ = unix.Close(currentFD)
 		currentFD = next
 		id, idErr := identityFD(currentFD)
 		if idErr != nil {
 			_ = unix.Close(currentFD)
-			return pathIdentity{}, idErr
+			return PathScope{}, idErr
 		}
 		ids = append(ids, id)
 	}
 	_ = unix.Close(currentFD)
-	return pathIdentity{inodes: ids, components: parts}, nil
+	return PathScope{Inodes: ids, Components: parts}, nil
 }
 
 func identity(info os.FileInfo) (inode, error) {
@@ -598,7 +648,7 @@ func identity(info os.FileInfo) (inode, error) {
 	if !ok {
 		return inode{}, errors.New("cannot read directory identity")
 	}
-	return inode{device: uint64(stat.Dev), number: stat.Ino}, nil
+	return inode{Device: uint64(stat.Dev), Number: stat.Ino}, nil
 }
 
 func identityFD(fd int) (inode, error) {
@@ -606,7 +656,7 @@ func identityFD(fd int) (inode, error) {
 	if err := unix.Fstat(fd, &stat); err != nil {
 		return inode{}, errors.New("cannot inspect directory identity")
 	}
-	return inode{device: uint64(stat.Dev), number: stat.Ino}, nil
+	return inode{Device: uint64(stat.Dev), Number: stat.Ino}, nil
 }
 
 func componentPrefix(prefix, value []string) bool {

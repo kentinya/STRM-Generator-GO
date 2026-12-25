@@ -593,18 +593,23 @@ func TestSyncNotificationDegradedWhenCollectionFails(t *testing.T) {
 	t.Setenv("STRMGEN_TEST_TELEGRAM_API_BASE", receiver.server.URL)
 	configPath := writeNotifyConfig(t, api.URL, root, db, "all")
 
-	// The notification collector uses the system temporary directory; a
-	// nonexistent TMPDIR makes every creation fail while the synchronization
-	// targets stay under the test-controlled roots.
-	t.Setenv("TMPDIR", filepath.Join(base, "missing-tmp"))
+	if err := os.Mkdir(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// An existing TMPDIR must still be rejected when it points into output.
+	t.Setenv("TMPDIR", root)
 
 	stderr := &strings.Builder{}
 	code := run([]string{"sync", "--config", configPath}, io.Discard, stderr)
 	if code != 0 {
 		t.Fatalf("sync exit = %d", code)
 	}
-	if !strings.Contains(stderr.String(), "detail collection is unavailable") {
+	if !strings.Contains(stderr.String(), "detail collection is unavailable") ||
+		!strings.Contains(stderr.String(), "overlaps an output root") {
 		t.Fatalf("degradation warning missing: %s", stderr.String())
+	}
+	if strings.Contains(stderr.String(), root) {
+		t.Fatal("notification warning exposed the output path")
 	}
 	messages := receiver.sentMessages()
 	if len(messages) != 1 {

@@ -524,9 +524,15 @@ func TestClearMissingReportsPriorCommittedCount(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A row without committed evidence reports the row with a zero count.
+	stageMissing(t, ctx, s, "source", "A.strm")
 	cleared, err := s.ClearMissing(ctx, "source", "A.strm")
 	if err != nil || !cleared.RowFound || cleared.PriorMissing != 0 {
 		t.Fatalf("clear result: %+v err=%v", cleared, err)
+	}
+	var n int64
+	if err := s.scratch.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM missing WHERE source_key = ?`, "source").Scan(&n); err != nil || n != 0 {
+		t.Fatalf("no-op clear must still discard pending evidence: n=%d err=%v", n, err)
 	}
 	if _, err := s.db.Exec(
 		`UPDATE ownership SET missing_count = 2, missing_round = 1 WHERE source_key = 'source' AND relative_path = 'A.strm'`); err != nil {
@@ -543,10 +549,71 @@ func TestClearMissingReportsPriorCommittedCount(t *testing.T) {
 	if err != nil || !ok || o.MissingCount != 0 || o.MissingRound != 0 {
 		t.Fatalf("row after clear: %+v ok=%v err=%v", o, ok, err)
 	}
+	// A nonzero round marker alone is enough to require a persistent clear.
+	if _, err := s.db.Exec(`UPDATE ownership SET missing_round = 2`); err != nil {
+		t.Fatal(err)
+	}
+	cleared, err = s.ClearMissing(ctx, "source", "A.strm")
+	if err != nil || !cleared.RowFound || cleared.PriorMissing != 0 {
+		t.Fatalf("clear round marker: %+v err=%v", cleared, err)
+	}
+	o, ok, err = s.Lookup("source", "A.strm")
+	if err != nil || !ok || o.MissingRound != 0 {
+		t.Fatalf("row after clearing marker: %+v ok=%v err=%v", o, ok, err)
+	}
 	// A missing row reports not-found.
 	cleared, err = s.ClearMissing(ctx, "source", "C.strm")
 	if err != nil || cleared.RowFound || cleared.PriorMissing != 0 {
 		t.Fatalf("clear result for absent row: %+v err=%v", cleared, err)
+	}
+}
+
+func TestRecordOwnershipSkipsUnchangedRowButRefreshesMapping(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "strmgen.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := t.Context()
+	o := Ownership{
+		SourceKey: "source", RelativePath: "A.strm", AbsolutePath: "/out/A.strm",
+		RemotePath: "/remote/A.mkv",
+	}
+	if err := s.RecordOwnership(ctx, o, 1); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate an existing writer that does not know the precise mapping.
+	// Preserving the same effective mapping must not rewrite the row.
+	if _, err := s.db.Exec(`CREATE TRIGGER reject_noop_update BEFORE UPDATE ON ownership
+		BEGIN SELECT RAISE(ABORT, 'unexpected ownership update'); END`); err != nil {
+		t.Fatal(err)
+	}
+	withoutRemote := o
+	withoutRemote.RemotePath = ""
+	for _, same := range []Ownership{o, withoutRemote} {
+		if err := s.RecordOwnership(ctx, same, 2); err != nil {
+			t.Fatalf("unchanged ownership required an update: %v", err)
+		}
+	}
+	if _, err := s.db.Exec(`DROP TRIGGER reject_noop_update; UPDATE ownership SET missing_count = 0, missing_round = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RecordOwnership(ctx, withoutRemote, 2); err != nil {
+		t.Fatal(err)
+	}
+	if row, ok, err := s.Lookup(o.SourceKey, o.RelativePath); err != nil || !ok || row != o {
+		t.Fatalf("refresh must clear the marker and preserve the mapping: %+v ok=%v err=%v", row, ok, err)
+	}
+	o.RemotePath = "/remote/A.mp4"
+	if err := s.RecordOwnership(ctx, o, 3); err != nil {
+		t.Fatal(err)
+	}
+	if row, ok, err := s.Lookup(o.SourceKey, o.RelativePath); err != nil || !ok || row != o {
+		t.Fatalf("changed mapping was not persisted: %+v ok=%v err=%v", row, ok, err)
+	}
+	var created int64
+	if err := s.db.QueryRow(`SELECT created_round FROM ownership`).Scan(&created); err != nil || created != 1 {
+		t.Fatalf("refresh changed the creation round: %d err=%v", created, err)
 	}
 }
 

@@ -83,8 +83,9 @@ type notifier struct {
 	subtitlesEnabled bool
 	// sources is the configured source count; it stays known even when a
 	// round never produced a report.
-	sources int
-	stderr  io.Writer
+	sources     int
+	outputRoots []string
+	stderr      io.Writer
 }
 
 // setupNotifications applies the startup credential contract: a disabled
@@ -110,6 +111,10 @@ func setupNotifications(resolved *config.Resolved, dryRun bool, stderr io.Writer
 	n.instance = tg.InstanceName
 	n.policy = tg.Policy
 	n.sender = notify.NewSenderWithBase(token, chatID, telegramAPIBase())
+	n.outputRoots = make([]string, 0, len(resolved.Sources))
+	for _, src := range resolved.Sources {
+		n.outputRoots = append(n.outputRoots, src.Output)
+	}
 	return n
 }
 
@@ -121,9 +126,9 @@ func (n *notifier) newCollector(mode string) *notify.Collector {
 	if n == nil || !n.enabled {
 		return nil
 	}
-	collector, err := notify.NewCollector(runIdentifier(mode), n.threshold)
+	collector, err := notify.NewCollector(runIdentifier(mode), n.threshold, n.outputRoots...)
 	if err != nil {
-		fmt.Fprintf(n.stderr, "notifications: detail collection is unavailable; the notification will be degraded\n")
+		fmt.Fprintf(n.stderr, "notifications: detail collection is unavailable; the notification will be degraded: %s\n", err)
 		return nil
 	}
 	return collector

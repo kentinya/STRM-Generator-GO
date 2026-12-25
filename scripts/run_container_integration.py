@@ -468,7 +468,8 @@ def scenario_minimal_run(h, results, image):
     check(state["sidecars"] and state["sidecars"][0][0] == "strmgen.db",
           f"database sidecars unexpected: {state['sidecars']}")
     check(list(h.cfg_dir.iterdir()) == [cfg], "config directory gained files")
-    check((h.locks / "sync.lock").exists(), "fixed lock file was not created in the lock mount")
+    check((h.locks / "sync.lock").is_file() and (h.locks / "admission.lock").is_file()
+          and len(list(h.locks.glob("round-*.lock"))) == 1, "runtime locks were not created in the lock mount")
 
     # Mounts, read-only config and token injection are checked on a live container.
     name = f"strmgen-3-2-mounts-{h.run_id}"
@@ -573,6 +574,27 @@ def scenario_cross_container_busy(h, results, image):
     check(read_db(db)["rounds"] == rounds_before,
           "busy contender committed a round before the holder finished")
 
+    # Same backing output but a different mount destination and state tree
+    # still conflict. A truly disjoint output/state pair can use the very
+    # same lock mount without being serialized by the holder.
+    separate = Harness(image, h.workdir / "separate", h.run_id)
+    separate.locks = h.locks
+    alias_cfg = separate.cfg_dir / "alias.yaml"
+    alias_cfg.write_text(config_document(api, output="/alias/Movies"), encoding="utf-8")
+    args = separate.common_run_args(alias_cfg, f"strmgen-3-2-alias-{h.run_id}")
+    args[args.index(f"{separate.out}:/output")] = f"{h.out}:/alias"
+    alias = docker([*args, "-e", "OPENLIST_TOKEN", image, "sync", "--config", "/etc/strmgen/config.yaml"],
+                   timeout=20, env=separate._env())
+    check(alias.returncode == 1 and "another sync is already running" in alias.stderr,
+          "same physical output mounted at a different path was not excluded")
+    separate_db = separate.state / "strmgen.db"
+    check(not separate_db.exists(), "aliased contender created a database")
+    independent_cfg = separate.write_config("independent", api)
+    independent = separate.run_once(independent_cfg, f"strmgen-3-2-independent-{h.run_id}", timeout=20)
+    check(independent.returncode == 0 and "created=4" in independent.stdout and epoch(separate_db) == 1,
+          f"independent container did not commit during the held round: {independent.stderr}")
+    check(epoch(db) == 0, "holder was no longer blocked during the independent round")
+
     release.set()
     check(wait_for(lambda: docker(["inspect", "--format", "{{.State.Running}}", holder],
                                   timeout=30).stdout.strip() == "false", 60,
@@ -588,6 +610,7 @@ def scenario_cross_container_busy(h, results, image):
           f"post-busy sync failed: {after.returncode} {after.stdout}")
     results["cross_container_busy"] = {
         "contender_exit": contender.returncode, "post_busy_exit": after.returncode,
+        "aliased_output_exit": alias.returncode, "parallel_exit": independent.returncode,
         "rounds": epoch(db),
     }
 

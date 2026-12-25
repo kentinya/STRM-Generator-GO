@@ -328,6 +328,52 @@ func TestSHA1PriorityAndFallback(t *testing.T) {
 	}
 }
 
+func TestSHA1FallbackWhenStructuredValueMissing(t *testing.T) {
+	good := strings.Repeat("a", 40)
+	legacy := fmt.Sprintf(`{"sha1":%q}`, strings.ToUpper(good))
+	for _, tc := range []struct {
+		name       string
+		structured map[string]any
+		legacy     any
+		wantSHA    string
+		anomaly    string
+	}{
+		{name: "empty object", structured: map[string]any{}, legacy: legacy, wantSHA: good},
+		{name: "unrelated hash", structured: map[string]any{"md5": "ignored"}, legacy: legacy, wantSHA: good},
+		{name: "null sha1", structured: map[string]any{"sha1": nil}, legacy: legacy, wantSHA: good},
+		{name: "no fallback", structured: map[string]any{}, anomaly: "hash_info has no sha1"},
+		{name: "invalid fallback", structured: map[string]any{}, legacy: `{"sha1":"invalid"}`, anomaly: "hashinfo has no valid sha1"},
+		{name: "prefer structured", structured: map[string]any{"sha1": strings.Repeat("b", 40)}, legacy: legacy, wantSHA: strings.Repeat("b", 40)},
+		{name: "do not mask invalid structured hash", structured: map[string]any{"sha1": "invalid"}, legacy: legacy, anomaly: "hash_info.sha1 is not a valid content hash"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			item := map[string]any{"name": "A.mkv", "is_dir": false, "size": 1, "hash_info": tc.structured}
+			if tc.legacy != nil {
+				item["hashinfo"] = tc.legacy
+			}
+			srv := &fakeServer{
+				listHandler: func(page, perPage int) (any, int, int) {
+					return listPage([]map[string]any{item}, 1), 200, 200
+				},
+				getHandler: func(path string) (any, int, int) { return item, 200, 200 },
+			}
+			ts := srv.serve()
+			defer ts.Close()
+			c := New(ts.URL, "t")
+			ctx := t.Context()
+			got, err := c.Get(ctx, "/Movies/A.mkv")
+			if err != nil || got.SHA1 != tc.wantSHA || got.HasSHA != (tc.wantSHA != "") || got.Anomaly != tc.anomaly {
+				t.Errorf("get: %+v, err=%v; want sha1=%q, anomaly=%q", got, err, tc.wantSHA, tc.anomaly)
+			}
+			entries, err := c.List(ctx, "/Movies")
+			if err != nil || len(entries) != 1 || entries[0].SHA1 != tc.wantSHA ||
+				entries[0].HasSHA != (tc.wantSHA != "") || entries[0].Anomaly != tc.anomaly {
+				t.Errorf("list: %+v, err=%v; want sha1=%q, anomaly=%q", entries, err, tc.wantSHA, tc.anomaly)
+			}
+		})
+	}
+}
+
 func TestGetMissingIsDirFails(t *testing.T) {
 	srv := &fakeServer{getHandler: func(path string) (any, int, int) {
 		return map[string]any{"name": "A.mkv", "size": 1}, 200, 200

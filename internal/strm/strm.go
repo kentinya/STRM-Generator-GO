@@ -6,7 +6,6 @@ package strm
 import (
 	"bytes"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -259,6 +258,3 @@ func Compare(existing *Document, desired *Document) (CompareResult, error) {
 	// Not enough information to justify a change.
 	return CompareResult{Decision: Unchanged, Anomaly: "insufficient metadata to compare; keeping existing file"}, nil
 }
-
-// ErrNotExist is a sentinel used by callers when a target file is absent.
-var ErrNotExist = errors.New("target does not exist")

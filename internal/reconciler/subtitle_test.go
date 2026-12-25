@@ -112,6 +112,47 @@ func mustNotFail(t *testing.T, report *Report) SourceResult {
 	return res
 }
 
+func TestInvalidFileNamesDoNotBlockValidMediaAndSubtitles(t *testing.T) {
+	lister := &fakeLister{dirs: map[string][]openlist.Entry{
+		"/Movies": {
+			media("Good.mkv", 123, ""),
+			media("Bad\x01Name.mkv", 123, ""),
+			media(strings.Repeat("a", pathmap.MaxSegmentBytes)+".mkv", 123, ""),
+			media("Bad\xffName.mkv", 123, ""),
+			subtitleEntry("Good.srt"),
+			subtitleEntry("Bad\x01Name.srt"),
+		},
+	}}
+	fetcher := &staticFetcher{bodies: map[string]string{
+		"/Movies/Good.srt": "1\n00:00:01,000 --> 00:00:02,000\nhello\n",
+	}}
+	root := t.TempDir()
+	store := newStore(t)
+	res := mustNotFail(t, runSubtitle(t, lister, store, root, subtitleOptions(fetcher)))
+	if res.Created != 1 || res.InvalidNames != 4 || res.SubtitlesDownloaded != 1 || res.SubtitlesFailed != 0 ||
+		res.Filtered != 2 || res.ExtensionFiltered != 0 {
+		t.Fatalf("unexpected round counts: %+v", res)
+	}
+	if len(fetcher.calls) != 1 || fetcher.calls[0] != "/Movies/Good.srt" {
+		t.Fatalf("unexpected subtitle fetches: %q", fetcher.calls)
+	}
+	files, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 2 || files[0].Name() != "Good.srt" || files[1].Name() != "Good.strm" {
+		t.Fatalf("unexpected output: %v", files)
+	}
+	for _, diagnostic := range res.Diagnostics {
+		if diagnostic != "invalid file name skipped" && diagnostic != "invalid subtitle name skipped" {
+			t.Fatalf("unexpected diagnostic: %q", diagnostic)
+		}
+	}
+	if len(res.Diagnostics) != 4 {
+		t.Fatalf("expected a diagnostic for each invalid name: %+v", res)
+	}
+}
+
 func TestSubtitleDownloadPerEligibleDirectory(t *testing.T) {
 	lister := subtitleTree()
 	root := t.TempDir()

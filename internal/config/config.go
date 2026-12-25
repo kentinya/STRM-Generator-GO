@@ -501,9 +501,8 @@ func validate(cfg *Config, baseDir string) (*Resolved, error) {
 	}
 	cleanupEnabled := cfg.Cleanup.Enabled != nil && *cfg.Cleanup.Enabled
 	if cleanupEnabled && !mirror {
-		// mirror=false means "generate/update only"; enabling cleanup would
-		// contradict the operator's explicit instruction. Reject before any
-		// output or database is touched.
+		// Mirror only guards cleanup configuration; it does not change
+		// reconciliation with cleanup disabled.
 		return nil, errors.New("cleanup.enabled: cannot be enabled while sync.mirror is false")
 	}
 	missingConfirmations := 3

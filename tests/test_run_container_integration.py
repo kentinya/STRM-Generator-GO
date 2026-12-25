@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 import sys
 import tempfile
 import unittest
@@ -63,8 +64,12 @@ class ContainerDriverUnitTests(unittest.TestCase):
     def test_dockerfile_pins_digests_and_cgo(self):
         source = (driver.ROOT / "Dockerfile").read_text()
         self.assertIn("CGO_ENABLED=0", source)
-        self.assertIn("golang:1.27.2@sha256:", source)
-        self.assertIn("alpine:3.20@sha256:", source)
+        version = (driver.ROOT / ".go-version").read_text().strip()
+        self.assertRegex(source, rf"(?m)^FROM .*golang:{re.escape(version)}@sha256:[0-9a-f]{{64}} AS build$")
+        alpine_stages = re.findall(r"(?m)^FROM (?:\S+ )?alpine:3\.25@(sha256:[0-9a-f]{64}) AS (prep|runtime)$", source)
+        self.assertEqual([stage for _, stage in alpine_stages], ["prep", "runtime"])
+        self.assertEqual(alpine_stages[0][0], alpine_stages[1][0])
+        self.assertIn('org.opencontainers.image.base.name="alpine:3.25"', source)
         self.assertIn("USER 10001:10001", source)
         self.assertNotIn("strmgen_testhooks", source)
 

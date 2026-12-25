@@ -293,6 +293,7 @@ def scenario_serve_release_first_round(h, results):
     # intervals before touching any product file. A long interval is used so no
     # second tick can interfere with the cancellation check.
     api, dirs = h.server()
+    dirs["/Movies"].append({"name": "Bad\x01Name.mkv", "is_dir": False, "size": 1})
     root = h.workdir / "out"
     db = h.workdir / "data" / "strmgen.db"
     cfg = h.config("release", api, [("/Movies", root)], db, interval_minutes=60)
@@ -317,6 +318,8 @@ def scenario_serve_release_first_round(h, results):
           "release serve did not run the immediate first round")
     check(wait_for(lambda: count_serve_results(stdout_path, "success") >= 1, 15, "no success summary"),
           f"first round success summary missing: {read_lines(stdout_path)}")
+    check(any("result: success " in line and "invalid_names=1" in line for line in read_lines(stdout_path)),
+          "first round did not report the invalid name skip as a successful round")
     code, _, _ = stop_serve(proc)
     check(code != 0, f"cancelled serve must be non-zero, got {code}")
     check(count_serve_results(stdout_path, "cancelled") >= 1, "cancelled result missing")

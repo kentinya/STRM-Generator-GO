@@ -100,6 +100,9 @@ STRM 是 URL／SHA-1／Size 的比较来源；SQLite 只保存归属和对账事
 
 `storage` 把完整成功轮与缺失计数一起提交。清理只消费已提交的资格，并重核源根、
 当前目标 Get、可靠归属、精确映射、输出边界与本地普通文件类型。
+观察到目标时，仅在已有缺失证据的情况下写库清零；归属映射、类型和缺失状态均未变化时，
+不更新归属行。稳定轮次仍提交成功轮；真正的出现清零不推迟到该提交，归属新增也仍在
+文件成功发布后持久化。SQLite 的日志与同步设置不因此调整。
 配置与操作提示见[清理](configuration.md#清理)，准确业务边界见[需求](requirements.md#完整轮与缺失确认)。
 
 ## 通知旁路
@@ -111,6 +114,8 @@ STRM 是 URL／SHA-1／Size 的比较来源；SQLite 只保存归属和对账事
 在原提交事务窗口内暂存，提交成功后才确认为有效进度，事务失败即丢弃。
 `internal/notify` 按发生顺序流式追加单个 0700 目录／0600 文件的
 临时清单，渲染中文摘要并经官方 HTTPS Bot API 在锁与本地资源释放后串行发送。
+创建前检查候选目录（系统临时目录或 `TMPDIR` 下）与所有配置输出根是否重叠；
+重叠或无法安全验证时不创建清单。
 `RunInfo` 同时携带 STRM 计数、字幕计数与解析后的字幕开关：摘要把
 「STRM」与「字幕」统计分别成段，字幕关闭时显示固定闭注；「🔎 扩展名过滤」单独显示
 一次，只统计同时不匹配两份有效配置列表的非目录条目，由 `handleDirectory` 按最后
@@ -128,9 +133,13 @@ STRM 是 URL／SHA-1／Size 的比较来源；SQLite 只保存归属和对账事
 
 ## 文件写入与恢复
 
-正常部署由生成器单写，消费者只读；多个生成器共享固定
-`/tmp/strmgen-locks/sync.lock` 的同一 flock 资源。固定锁不因数据库、配置、TMPDIR 或
-环境变量改变。共享输出的容器必须挂同一宿主锁目录并使用一致 UID／GID。
+正常部署由生成器单写，消费者只读。多个生成器共享固定的 `/tmp/strmgen-locks` 命名空间，
+不随配置、TMPDIR 或环境变量切换；共享输出或状态的容器必须挂同一宿主锁目录并使用一致
+UID／GID。一轮在短时准入锁内比较全部输出和 SQLite 主库／附属文件的范围，通过后持有一份
+由 flock 保护的整轮租约。比较以目录设备／inode 和相对路径段定位现有或尚未创建的范围，
+路径段在租约中仅保存摘要；范围相交才返回忙，网络和文件对账在准入锁外运行。
+租约关闭或进程退出即释放，由后续准入分批回收失效记录；新版以共享方式持有旧版的
+`sync.lock`，与旧版的排他锁继续互斥。
 
 首次发布使用同目录临时文件和不覆盖 link；已拥有文件更新使用双哈希确定性暂存名与
 `RENAME_EXCHANGE`；删除通过绑定目录句柄执行相对 unlink，并同步父目录。
@@ -182,7 +191,8 @@ Linux amd64／arm64 静态二进制，并校验 Go 模块依赖。运行镜像�
 |---|---|
 | 配套插件 | `kentinya/jellyfin-strm-probe@2afc6517fda5a7b4170ebea625619a552c47dabc`；[reader](https://github.com/kentinya/jellyfin-strm-probe/blob/2afc6517fda5a7b4170ebea625619a552c47dabc/src/Jellyfin.Plugin.StrmProbeOptimizer/Services/StrmManifestReader.cs)、[决策器](https://github.com/kentinya/jellyfin-strm-probe/blob/2afc6517fda5a7b4170ebea625619a552c47dabc/src/Jellyfin.Plugin.StrmProbeOptimizer/Services/ProbeDecisionService.cs) |
 | OpenList | `OpenListTeam/OpenList@3b28270a4066ea52943a69ecddd850d83f7e8bdc`；[fsread.go](https://github.com/OpenListTeam/OpenList/blob/3b28270a4066ea52943a69ecddd850d83f7e8bdc/server/handles/fsread.go)、[object.go](https://github.com/OpenListTeam/OpenList/blob/3b28270a4066ea52943a69ecddd850d83f7e8bdc/internal/model/object.go)；固定隔离镜像 v4.2.7，digest 见集成驱动 |
-| Go／C 工具链 | Go 1.27.2，官方工具链模块 ZIP；Zig 0.14.1 仅用于 race／CGO。下载源与 SHA-256 见环境规范 |
+| Go／C 工具链 | Go 1.27.5，官方工具链模块 ZIP；Zig 0.14.1 仅用于 race／CGO。下载源与 SHA-256 见环境规范 |
+| 容器基础镜像 | Docker Official Images：`golang:1.27.5` 构建，`alpine:3.25` 准备阶段及运行层；多架构摘要见 [Dockerfile](../Dockerfile) |
 
 固定源码对照不保证任意新版本兼容；包身份须与实际安装／加载文件核对。
 升级输入时显式更新规范与相关验证，不复用不匹配的旧结论。

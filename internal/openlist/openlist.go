@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -192,10 +191,11 @@ func joinAnomalies(a, b string) string {
 	return a + "; " + b
 }
 
-// decodeSHA1 prefers the structured hash_info.sha1 field and only falls back
-// to the historical hashinfo JSON string. Invalid or missing values are
-// omitted with a limited reason; zero values are never fabricated.
+// decodeSHA1 falls back to the historical hashinfo JSON string when
+// hash_info or its sha1 value is absent or null. A malformed structured
+// field or invalid non-null sha1 is rejected rather than masked.
 func decodeSHA1(hashInfo, hashinfo json.RawMessage) (string, bool, string) {
+	var structuredMissing string
 	if len(hashInfo) > 0 && string(hashInfo) != "null" {
 		var obj map[string]any
 		if err := json.Unmarshal(hashInfo, &obj); err == nil {
@@ -208,9 +208,10 @@ func decodeSHA1(hashInfo, hashinfo json.RawMessage) (string, bool, string) {
 				}
 				return "", false, "hash_info.sha1 has unexpected type"
 			}
-			return "", false, "hash_info has no sha1"
+			structuredMissing = "hash_info has no sha1"
+		} else {
+			return "", false, "hash_info is not a JSON object"
 		}
-		return "", false, "hash_info is not a JSON object"
 	}
 	if len(hashinfo) > 0 && string(hashinfo) != "null" {
 		var s string
@@ -230,7 +231,7 @@ func decodeSHA1(hashInfo, hashinfo json.RawMessage) (string, bool, string) {
 		}
 		return "", false, "hashinfo has no valid sha1"
 	}
-	return "", false, ""
+	return "", false, structuredMissing
 }
 
 func normalizeSHA1(value string) (string, bool) {
@@ -343,20 +344,4 @@ func (c *Client) List(ctx context.Context, remotePath string) ([]Entry, error) {
 		return nil, &APIError{Op: "/api/fs/list", Detail: "no pages returned"}
 	}
 	return all, nil
-}
-
-// IsNotFound reports whether an error text mentions a remote 404.
-//
-// Deprecated: IsNotFound is not an absence signal and must never gate a
-// deletion. The pinned OpenList build answers a missing object with HTTP 200
-// and application code 500, and reports other failures the same way, so this
-// text check cannot distinguish the cases. Use Confirmer, which classifies the
-// configured source-root and target reads. This helper remains only for callers
-// that merely need to shape a diagnostic.
-func IsNotFound(err error) bool {
-	var apiErr *APIError
-	if errors.As(err, &apiErr) {
-		return strings.Contains(apiErr.Detail, "404")
-	}
-	return false
 }

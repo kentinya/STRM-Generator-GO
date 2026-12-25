@@ -14,6 +14,7 @@ sync:
   directory_workers: 4
   atomic_write: true
   skip_unchanged: true
+  # 仅用于清理配置校验：false 禁止 cleanup.enabled: true，不改变生成或更新行为。
   mirror: true
   # 显式列表替换默认值；修改前请阅读配置文档中的清理说明。
   media_extensions: [".mkv", ".mp4", ".m4v", ".avi", ".mov", ".wmv", ".webm", ".ts", ".m2ts", ".mpg", ".mpeg"]

@@ -48,11 +48,64 @@ func testNotifier(t *testing.T) *notifier {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("TMPDIR", t.TempDir())
 	n := setupNotifications(resolved, false, io.Discard)
 	if !n.enabled {
 		t.Fatal("notifier must be enabled")
 	}
 	return n
+}
+
+func TestNotificationCollectorKeepsTemporaryFilesOutsideOutputs(t *testing.T) {
+	t.Setenv("TELEGRAM_BOT_TOKEN", "unit-token")
+	t.Setenv("TELEGRAM_CHAT_ID", "42")
+	resolved, err := config.Load(writeNotificationConfig(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := filepath.Dir(resolved.Sources[0].Output)
+	second := filepath.Join(base, "other-output")
+	resolved.Sources = append(resolved.Sources, config.ResolvedSource{Index: 1, Remote: "/TV", Output: second})
+	subdir := filepath.Join(second, "nested")
+	sibling := filepath.Join(base, "other-output-tmp")
+	for _, dir := range []string{resolved.Sources[0].Output, subdir, sibling} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	alias := filepath.Join(base, "alias")
+	if err := os.Symlink(second, alias); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, tempDir string
+		wantCollector bool
+	}{
+		{name: "output root", tempDir: resolved.Sources[0].Output},
+		{name: "second output descendant", tempDir: subdir},
+		{name: "alias to output", tempDir: alias},
+		{name: "missing temporary parent", tempDir: filepath.Join(base, "missing")},
+		{name: "shared parent", tempDir: base, wantCollector: true},
+		{name: "sibling with common prefix", tempDir: sibling, wantCollector: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("TMPDIR", tc.tempDir)
+			n := setupNotifications(resolved, false, io.Discard)
+			collector := n.newCollector("sync")
+			if collector != nil {
+				defer collector.Close()
+			}
+			if (collector != nil) != tc.wantCollector {
+				t.Fatalf("collector created = %t, want %t", collector != nil, tc.wantCollector)
+			}
+			if !tc.wantCollector {
+				matches, err := filepath.Glob(filepath.Join(tc.tempDir, "strmgen-notify-*"))
+				if err != nil || len(matches) != 0 {
+					t.Fatal("notification temporary directory was created in a rejected location")
+				}
+			}
+		})
+	}
 }
 
 func writeNotificationConfig(t *testing.T) string {

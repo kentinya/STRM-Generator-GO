@@ -1,12 +1,14 @@
 package notify
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
+
+	"strm-generator-go/internal/securepath"
 )
 
 // Rendering and capacity limits fixed by the Task contract. They are not
@@ -55,12 +57,10 @@ var reasonLabels = map[string]string{
 // progress. Memory stays bounded because every record is written through
 // immediately.
 type Collector struct {
-	file   *os.File
-	offset int64
+	file *os.File
 
 	runLabel  string
 	threshold int
-	created   time.Time
 
 	bytes       int64
 	total       int
@@ -89,10 +89,26 @@ type collectorMark struct {
 }
 
 // NewCollector creates the private temporary directory (0700) and listing file
-// (0600) for one round. The caller must call Close when the round ends.
-func NewCollector(runLabel string, threshold int) (*Collector, error) {
-	dir, err := os.MkdirTemp("", "strmgen-notify-")
+// (0600) for one round. The caller must supply all configured output roots
+// and call Close when the round ends.
+func NewCollector(runLabel string, threshold int, outputRoots ...string) (*Collector, error) {
+	base, err := filepath.Abs(os.TempDir())
 	if err != nil {
+		return nil, errors.New("cannot resolve the notification temporary directory")
+	}
+	// Check the prospective directory before creating it. The temp base can
+	// be a common ancestor of otherwise disjoint output and listing paths.
+	dir := filepath.Join(base, "strmgen-notify-"+rand.Text())
+	for _, output := range outputRoots {
+		overlap, err := securepath.PathsOverlap(dir, output)
+		if err != nil {
+			return nil, errors.New("cannot verify the notification temporary directory is outside output roots")
+		}
+		if overlap {
+			return nil, errors.New("notification temporary directory overlaps an output root")
+		}
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil {
 		return nil, errors.New("cannot create the notification temporary directory")
 	}
 	file, err := os.CreateTemp(dir, "strm-events-*.txt")
@@ -109,7 +125,6 @@ func NewCollector(runLabel string, threshold int) (*Collector, error) {
 		file:      file,
 		runLabel:  runLabel,
 		threshold: threshold,
-		created:   time.Now(),
 	}
 	if err := c.writeRaw(fmt.Sprintf("STRM 同步事件清单\n运行标识: %s\n", EscapeText(runLabel))); err != nil {
 		c.broken = true
@@ -183,7 +198,6 @@ func (c *Collector) DiscardProvisional() {
 	c.preview = c.preview[:m.preview]
 	c.anyChange = m.anyChange
 	c.limitHit = m.limitHit
-	c.offset = m.bytes
 }
 
 func (c *Collector) record(event Event) {
@@ -277,7 +291,6 @@ func advanceStage(newCount int64, threshold int) string {
 func (c *Collector) writeRaw(s string) error {
 	n, err := c.file.WriteString(s)
 	c.bytes += int64(n)
-	c.offset = c.bytes
 	if err != nil {
 		return err
 	}

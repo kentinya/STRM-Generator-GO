@@ -18,19 +18,26 @@ import (
 	"strm-generator-go/internal/strm"
 )
 
-func TestConfineRejectsTraversal(t *testing.T) {
-	root := t.TempDir()
-	for _, rel := range []string{"../escape", "a/../../escape", "", "a/./b", "a\\b"} {
-		if _, err := confine(root, rel); err == nil {
-			t.Fatalf("confine(%q) must fail", rel)
+func TestPublishRejectsTraversal(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, "output")
+	fs := LocalFS{}
+	if err := fs.EnsureDir(root, "sub/deep"); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"../escape", "sub/deep/../../../escape", "", "sub/./bad", "a\\b"} {
+		if _, err := fs.Publish(root, rel, []byte("first")); err == nil {
+			t.Fatalf("Publish(%q) must fail", rel)
 		}
 	}
-	got, err := confine(root, "sub/deep/A.strm")
-	if err != nil {
-		t.Fatalf("confine: %v", err)
+	if _, err := os.Lstat(filepath.Join(base, "escape")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("publication escaped root: %v", err)
 	}
-	if !isWithin(root, got) {
-		t.Fatalf("result escaped root: %s", got)
+	if _, err := fs.Publish(root, "sub/deep/A.strm", []byte("first")); err != nil {
+		t.Fatalf("valid nested publication: %v", err)
+	}
+	if raw, err := os.ReadFile(filepath.Join(root, "sub", "deep", "A.strm")); err != nil || string(raw) != "first" {
+		t.Fatalf("nested output = %q, err = %v", raw, err)
 	}
 }
 
@@ -295,17 +302,19 @@ func TestReadFileRejectsSymlinkAndDirectoryTargets(t *testing.T) {
 
 func TestLockIsExclusive(t *testing.T) {
 	dir := t.TempDir()
-	first, err := acquireLockAt(dir)
+	outputs := []string{filepath.Join(dir, "out")}
+	lockDir := filepath.Join(dir, "locks")
+	first, err := acquireRoundAt(t.Context(), lockDir, outputs, "")
 	if err != nil {
 		t.Fatalf("acquire: %v", err)
 	}
-	if _, err := acquireLockAt(dir); !errors.Is(err, ErrBusy) {
+	if _, err := acquireRoundAt(t.Context(), lockDir, outputs, ""); !errors.Is(err, ErrBusy) {
 		t.Fatalf("second acquire = %v, want ErrBusy", err)
 	}
 	if err := first.Release(); err != nil {
 		t.Fatalf("release: %v", err)
 	}
-	again, err := acquireLockAt(dir)
+	again, err := acquireRoundAt(t.Context(), lockDir, outputs, "")
 	if err != nil {
 		t.Fatalf("re-acquire: %v", err)
 	}
@@ -314,6 +323,8 @@ func TestLockIsExclusive(t *testing.T) {
 
 func TestLockIsCrossProcessSafe(t *testing.T) {
 	dir := t.TempDir()
+	outputs := []string{filepath.Join(dir, "out")}
+	lockDir := filepath.Join(dir, "locks")
 	cmd := exec.Command(os.Args[0], "-test.run=^TestLockHelperProcess$")
 	cmd.Env = append(os.Environ(), "STRMGEN_TEST_LOCK_HELPER=1", "STRMGEN_TEST_LOCK_DIR="+dir)
 	stdin, err := cmd.StdinPipe()
@@ -340,14 +351,14 @@ func TestLockIsCrossProcessSafe(t *testing.T) {
 		_ = cmd.Wait()
 		t.Fatalf("unexpected child output: %q %s", line, stderr.String())
 	}
-	if _, err := acquireLockAt(dir); !errors.Is(err, ErrBusy) {
+	if _, err := acquireRoundAt(t.Context(), lockDir, outputs, ""); !errors.Is(err, ErrBusy) {
 		t.Fatalf("second acquire = %v, want ErrBusy", err)
 	}
 	_ = stdin.Close()
 	if err := cmd.Wait(); err != nil {
 		t.Fatalf("child exit: %v %s", err, stderr.String())
 	}
-	lock, err := acquireLockAt(dir)
+	lock, err := acquireRoundAt(t.Context(), lockDir, outputs, "")
 	if err != nil {
 		t.Fatalf("lock was not released after process exit: %v", err)
 	}
@@ -358,7 +369,8 @@ func TestLockHelperProcess(t *testing.T) {
 	if os.Getenv("STRMGEN_TEST_LOCK_HELPER") != "1" {
 		return
 	}
-	lock, err := acquireLockAt(os.Getenv("STRMGEN_TEST_LOCK_DIR"))
+	dir := os.Getenv("STRMGEN_TEST_LOCK_DIR")
+	lock, err := acquireRoundAt(t.Context(), filepath.Join(dir, "locks"), []string{filepath.Join(dir, "out")}, "")
 	if err != nil {
 		_, _ = os.Stderr.WriteString("lock helper could not acquire lock\n")
 		os.Exit(2)
