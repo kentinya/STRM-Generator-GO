@@ -230,7 +230,7 @@ Task 2.1 已按本规则完成独立验收，相关接口、错误／缓存测�
 
 SQLite／YAML 固定为 `modernc.org/sqlite v1.60.1`／`gopkg.in/yaml.v3 v3.0.1`，已有
 锁文件；媒体扩展名、HTTP 限额／超时、分页保守判定、原子写入／恢复与固定跨进程锁已在
-Slice 1–3 实现并接受。具体边界见 [架构 CURRENT](architecture.md#current) 和对应 Go 测试。
+Slice 1–3 实现并接受。具体边界见 [架构概览](architecture.md#概览) 和对应 Go 测试。
 这些既有本地结论不代替 Slice 4 的固定万文件和真实插件逐行决策验收；后者已由
 4.4／4.5／4.6分别独立B PASS，并经[A最终审查](https://github.com/kentinya/STRM-Generator-GO/blob/4d16846722f31aa9615494b90df715cf4b5bb6df/docs/slice-4-a-final-review.md)接受RO-1..6、
 关闭Slice 4。业务要求和本节以上的验收含义不变；ARM64实机、正式发布及合同排除不标PASS。

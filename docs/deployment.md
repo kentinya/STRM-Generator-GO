@@ -1,201 +1,179 @@
-# 部署与运行包
+# 部署与恢复
 
-本文件说明 Linux amd64／arm64 镜像、Compose 运行、状态与恢复；命令按仓库根目录执行。
-交付与分层验收见[路线图](roadmap.md)。
+初次安装见 [README](../README.md#快速开始)，升级前见[版本记录与备份步骤](../CHANGELOG.md#升级前必读)。
+以下 Compose 命令在仓库根目录执行。生成器不会启动或修改 OpenList、Jellyfin 服务。
 
-基础容器实测来自 Slice 3，通知增量另有 Slice 6 的 amd64 容器证据；arm64 仅有
-交叉构建、OCI manifest／digest 与 ELF 架构核对，未做原生实机验收。
-二进制发布和部署环境验收分别记录，不能相互替代。
+## 使用已发布镜像
 
-## 下载与升级
+仓库的[镜像发布工作流](../.github/workflows/docker-publish.yml)配置了 Docker Hub
+双架构构建，但命名空间来自发布者的 secret。本仓库未公开可确认的完整镜像名。
+如果已经从维护者取得镜像引用，按 README 准备配置、目录和 `deploy/.env`，**跳过本地构建**。
+在 `deploy/.env` 中以 `STRMGEN_IMAGE` 为键填入完整镜像引用（长期部署建议固定到具体 tag 或 digest），再执行：
 
-[GitHub Releases](https://github.com/kentinya/STRM-Generator-GO/releases) 提供正式版本的
-Linux amd64／arm64 压缩包与 `SHA256SUMS.txt`。每个包包含 `strmgen`、
-`config.example.yaml`，无需运行时 Go SDK；下载、校验和初次配置见
-[README](../README.md#下载二进制)。
+```bash
+docker compose --env-file deploy/.env -f deploy/compose.yaml pull strmgen
+```
 
-v1.3.2 可沿用 v1.3.1 的配置和状态库，无需迁移。正式同步清理已归属的文件后，
-只移除其路径上的空父目录；输出根和非空目录保留。`--dry-run` 不修改目录。
-
-v1.3.1 可沿用 v1.3.0 的配置和 schema 3 状态库。外挂字幕默认关闭。启用后，下载尝试
-默认至少间隔 1 秒，字幕客户端默认使用 HTTP/1.1。可选字段的取值和重启生效时机见
-[外挂字幕配置](../README.md#外挂字幕)，摘要口径见 [Telegram 通知](../README.md#telegram-通知)。
-从 v1.2.1 升级时，首次可写同步将状态库升级至 schema 3，保留既有 STRM 归属、路径、
-完整轮次和缺失计数。`--dry-run` 可读取升级前后的库。
-字幕下载要求 `openlist.public_url + /d/` 稳定地址可被生成器直接访问且不使用
-OpenList token；要求临时签名或额外鉴权的挂载不满足使用前提。
-升级前停止生成器，备份输出、配置与完整状态目录；替换程序或镜像时保留这些目录和
-共享锁挂载，先执行 dry-run 再恢复运行。Compose 修改镜像或环境变量后需重新创建容器。
-不要用安装包里的示例覆盖现有配置，不要删除数据库来升级。
-v1.2.1 无法打开 schema 3 的状态库。若需回退，停止生成器并恢复升级前成套备份的
-配置、输出和状态目录。
-
-## 自动发布工作流
-
-以下说明仓库已配置的工作流，实际发布结果以 GitHub Actions、Release 和镜像仓库记录为准。
-
-| 产物 | 触发与配置 | 工作流 |
-|---|---|---|
-| Linux amd64／arm64 二进制 | 推送 `v*` 附注标签；从 `.go-version` 安装 Go，校验依赖，使用 CGO=0 构建。生成 `strmgen_<标签>_linux_<架构>.tar.gz`，每包包含 `strmgen` 和 `config.example.yaml`，另附 `SHA256SUMS.txt`。以标签说明和自动变更记录创建正式 Release | [release.yml](../.github/workflows/release.yml) |
-| Linux amd64／arm64 镜像 | 推送 `main` 或手动运行；需配置 `DOCKERHUB_USERNAME`／`DOCKERHUB_TOKEN` secrets，推送 `<用户名>/strm-generator-go:latest` 与 `:sha-<完整提交 SHA>` | [docker-publish.yml](../.github/workflows/docker-publish.yml) |
-| 仓库质量检查 | push／pull_request；固定 SDK／C 工具链、双架构 smoke、race、基础检查与回归测试 | [quality.yml](../.github/workflows/quality.yml) |
-
-二进制使用示例配置和下方相同的运行时 token／路径规则。使用已有镜像时，将
-`STRMGEN_IMAGE` 设置为实际发布的镜像引用；默认 Compose 仍使用本地 `strmgen:local`。
-部署需要固定版本时使用对应提交标签或 digest。发布工作流的存在不扩大原合同的 ARM64 原生运行、
-插件探测成功或性能验收结论。
+没有可用引用时，使用下方[本地构建](#构建)。默认镜像名为 `strmgen:local`。
+二进制包与校验文件在 [GitHub Releases](https://github.com/kentinya/STRM-Generator-GO/releases)，
+产物组成见[发布工作流](../.github/workflows/release.yml)。
 
 ## 构建
 
-产品镜像使用 [Dockerfile](../Dockerfile) 构建。基础镜像按 digest 固定
-（`golang:1.27.2` 构建层、`alpine:3.20` 运行层），Go 版本来自仓库
-[.go-version](../.go-version)，依赖来自 `go.mod`／`go.sum` 并在构建时
-`go mod verify`。构建阶段在 `$BUILDPLATFORM` 上以 `CGO_ENABLED=0` 交叉编译目标
-架构；运行层不执行任何架构相关命令，只复制 CA 根证书、非特权账号文件和静态
-二进制。
+使用仓库的 [Dockerfile](../Dockerfile)。需要 Docker 和 Buildx；首次构建通常需要联网下载
+基础镜像和依赖。构建技术细节见[架构](architecture.md#调度部署与依赖)。
+
+```bash
+docker buildx build --load --tag strmgen:local .
+```
+
+如需为另一架构构建，例如导出 arm64 OCI 镜像：
 
 ```bash
 mkdir -p artifacts/build/oci
-# 本机 amd64 镜像（可加载运行）
-docker buildx build --platform linux/amd64 --load --tag strmgen:local .
-
-# arm64 OCI 产物（不加载，供分发与 manifest 核对）
 docker buildx build --platform linux/arm64 \
   --output type=oci,dest=artifacts/build/oci/strmgen-arm64.oci.tar .
 ```
 
-- 两个架构均显式 `CGO_ENABLED=0`，产物为静态二进制。
-- 镜像默认命令是 `serve --config /etc/strmgen/config.yaml`；用显式命令覆盖为
-  `sync` 时复用同一数据挂载。
-- 运行镜像不含源码、测试夹具、`strmgen_testhooks` 构建、token、真实配置、宿主
-  输出或 SQLite 状态。
-- 交叉构建**不等于** ARM64 实机运行；后者标为 NOT RUN。
+## Compose 凭证
 
-## Compose 运行
+[README](../README.md#docker-compose)中的 `--env-file deploy/.env` 明确指定读取
+`deploy/.env`，不用依赖当前目录下自动找到的 `.env`。该文件应为当前账号可读写
+（例如 `chmod 600 deploy/.env`），不要提交、发到聊天或烘焙进镜像。
+在编辑器中填写，不要把真实凭证直接写进命令历史。以下值仅为占位：
 
-```bash
-cp deploy/config.example.yaml deploy/config.yaml   # 编辑远端／输出映射
-mkdir -p deploy/data/output deploy/data/state deploy/data/locks
-sudo chown -R "$(id -u):$(id -g)" deploy/data
-
-export OPENLIST_TOKEN=...        # 只放环境变量或 secret store
-export STRMGEN_UID="$(id -u)"
-export STRMGEN_GID="$(id -g)"
-docker compose -f deploy/compose.yaml up -d
-docker compose -f deploy/compose.yaml logs -f
-docker compose -f deploy/compose.yaml stop -t 60
+```dotenv
+OPENLIST_TOKEN='替换为 OpenList API token'
+# 仅在配置启用 Telegram 后填写：
+# TELEGRAM_BOT_TOKEN='替换为 Bot Token'
+# TELEGRAM_CHAT_ID='替换为目标 Chat ID'
 ```
 
-[deploy/compose.yaml](../deploy/compose.yaml) 的关键约束：
+[Compose](../deploy/compose.yaml)将这三个名称透传到容器的运行环境。
+如果当前 shell 已导出同名变量，它优先于 `.env`；改用文件前请确认没有旧值覆盖。
+普通 `docker compose config`、`config --environment` 或容器检查输出可能暴露凭证，
+不要将这类输出用作日志；仅验证 Compose 配置可用 `docker compose --env-file deploy/.env -f deploy/compose.yaml config --quiet`。
+若必须分享渲染配置，请用无真实凭证的环境和占位文件，并在分享前复查输出。
 
-| 项 | 合同 |
-|---|---|
-| token | 只通过运行时环境 `OPENLIST_TOKEN` 注入，Compose 使用透传声明；配置与镜像不保存真实 token，脱敏渲染规则见下文 |
-| 配置 | `STRMGEN_CONFIG` 以 `:ro` 只读挂载到 `/etc/strmgen/config.yaml` |
-| 输出 | `STRMGEN_OUTPUT` → `/output`，生成器拥有的 STRM 树 |
-| 数据库 | `STRMGEN_STATE` → `/state`，含 SQLite 主库及 `-wal`／`-shm`／`-journal` sidecar 与 dry-run 快照 |
-| 临时写 | 容器内 `tmpfs:/tmp`（`noexec,nosuid,nodev,size=64m`）提供通用临时空间；STRM 同目录暂存写在 `/output`，数据库私有只读快照写在 `/state` |
-| 锁 | `STRMGEN_LOCK_DIR` → `/tmp/strmgen-locks`，固定锁命名空间 |
-| 身份 | `user: STRMGEN_UID:STRMGEN_GID`，默认镜像非特权账号 `10001:10001` |
-| 权限 | `read_only: true`、`cap_drop: ALL`、`no-new-privileges`、`pids_limit`、`mem_limit`；不使用 privileged／Docker socket／host PID／host network |
-| 停止 | `stop_grace_period: 60s`，让当前轮按取消语义结束并释放 flock |
+## Compose 挂载和权限
 
-宿主 bind mount 的属主／权限要求：`STRMGEN_OUTPUT`、`STRMGEN_STATE`、
-`STRMGEN_LOCK_DIR` 必须由 `STRMGEN_UID`／`STRMGEN_GID` 拥有且可写；锁目录不能由组／
-其他用户写入。配置目录只读。程序在现有祖先上要求目录遍历与建目录权限，并拒绝
-符号链接祖先。
+| 环境变量 | 默认的宿主机路径／值 | 容器用途 |
+|---|---|---|
+| `STRMGEN_CONFIG` | `deploy/config.yaml` | 只读挂载到 `/etc/strmgen/config.yaml`。 |
+| `STRMGEN_OUTPUT` | `deploy/data/output/` | 挂载到 `/output`；让 Jellyfin 只读使用宿主机输出。 |
+| `STRMGEN_STATE` | `deploy/data/state/` | 挂载到 `/state`；持久保存 SQLite 与附属文件。 |
+| `STRMGEN_LOCK_DIR` | `deploy/data/locks/` | 挂载到固定的 `/tmp/strmgen-locks`。 |
+| `STRMGEN_UID`／`STRMGEN_GID` | `10001:10001` | 运行身份；快速开始改用创建挂载目录的当前用户。 |
 
-## 一次性与常驻运行
+覆盖挂载路径时建议使用宿主机绝对路径；默认相对挂载以 Compose 文件所在目录为基准。
+启动前创建目录，确保配置是可读文件，输出、状态和锁目录对运行身份可写，
+所有路径祖先可遍历且不经过符号链接。锁目录与锁文件必须归运行 UID 所有，
+锁目录不能由组或其他用户写入。不要用 root 或放宽所有权限来解决权限问题。
 
-```bash
-# 一次性（默认由镜像 ENTRYPOINT 覆盖为 sync）
-docker compose -f deploy/compose.yaml run --rm strmgen \
-  sync --config /etc/strmgen/config.yaml
-docker compose -f deploy/compose.yaml run --rm strmgen \
-  sync --config /etc/strmgen/config.yaml --dry-run
+### 连接 OpenList 容器
 
-# 常驻
-docker compose -f deploy/compose.yaml up -d
+若 `api_url` 使用 `http://openlist:5244`，两个容器必须能在同一 Docker 网络上
+通过 `openlist` 这个名称找到 OpenList。若 OpenList 在另一个 Compose 项目中，
+可新建只供本项目使用的 `deploy/compose.network.local.yaml`（示例中的网络名需替换为实际存在的网络）：
+
+```yaml
+services:
+  strmgen:
+    networks: [openlist-net]
+networks:
+  openlist-net:
+    external: true
+    name: openlist_default
 ```
 
-`serve` 首轮立即执行，之后每 `sync.interval_minutes` 分钟（缺省 60）触发；与手动
-`sync` 共用同一固定锁，锁忙的 tick 报告 `busy-skip`，单轮失败后继续下一 tick。
-SIGINT／SIGTERM 取消当前轮并以非零退出，不提交不完整轮、缺失计数或删除资格。
+之后每条 Compose 命令都在 `-f deploy/compose.yaml` 后加
+`-f deploy/compose.network.local.yaml`。使用 OpenList 在该网络上的服务名与容器端口，
+而非通过宿主机映射后的端口；不要把本项目当成 OpenList 的部署工具。
+如果已有产物，先阅读[来源映射与归属](#状态备份与恢复)，不要直接换 API 地址后继续同步。
 
-`sync` 与 `sync --dry-run` 不调度，因此 `sync.interval_minutes: 0` 仍是合法配置；
-`serve` 在任何输出／数据库动作前拒绝零、负数或分钟到 `time.Duration` 溢出的间隔。
+### 应用配置变更
 
-`deploy/compose.yaml` 用 Compose 透传声明 `OPENLIST_TOKEN:` 注入 token；可选的
-Telegram 通知凭证（`TELEGRAM_BOT_TOKEN:`／`TELEGRAM_CHAT_ID:`）使用同一无值透传模式。
-注意：
-带宿主值的普通 `docker compose config` 会解析并打印该值
-（这是 `environment:` 注入的既有行为），因此**不要**把普通 `config` 输出写进日志或
-证据；需要脱敏渲染时使用 `docker compose config --no-interpolate`，它只输出
-`OPENLIST_TOKEN: null`。仓库、镜像与 `--no-interpolate` 渲染都不含真实 token。
+配置和凭证在进程启动时读取。编辑配置／`.env` 或更换镜像后，应用修改：
 
-## 状态、备份与恢复
+```bash
+docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --force-recreate
+```
 
-- **持久状态**：SQLite 是文件归属与完整轮次的唯一证据，位于 `/state`。它必须
-  在容器重启后保留；丢失后不会自动认领已有 STRM。
-- **备份**：先停止生成器，再备份 `/state`（含 sidecar）与 `/output`。恢复时优先
-  还原可信备份。
-- **sidecar**：`-wal`／`-shm`／`-journal` 由 SQLite 管理，进程仍可能运行时不得手工
-  删除。
-- **临时写**：`/tmp` 为容器私有 tmpfs，不承载持久状态；同目录 `.strmgen-*.tmp`
-  与 `.strmgen-ro-*` 残留按既有规则核实，不盲目批量清理。启用 Telegram 通知时，
-  每轮附件写在系统临时目录的私有子目录（0700／0600）中，轮结束即清理，不进入
-  `/output` 与 `/state`。
-- **正常停止**：SIGTERM 后 `serve` 返回非零 cancelled 并释放 flock；重启或手动
-  `sync` 按 Slice 1／2 的恢复与最终一致性收敛。
-- **强制 kill／宿主断电**：沿用现有文件／DB 恢复规则；不承诺跨文件事务，不自动
-  认领未归属文件。
+镜像默认以 `serve` 常驻；可按 [README](../README.md#docker-compose)覆盖命令来预览。
+普通同步失败后常驻进程会等下一轮；首次初始化错误可能直接退出。Compose 配置的
+停止宽限期为 60 秒，让程序取消当前轮、释放锁。不完整轮不会变成新的缺失证据。
+
+## systemd 常驻运行
+
+适用于使用预编译二进制且系统运行 systemd 的 Linux 主机。以下路径可自行替换：
+准备非特权账号 `strmgen`（若未创建，可执行 `sudo useradd --system --user-group strmgen`），
+在 `/opt/strmgen` 安装二进制和配置，确保该账号可读配置、可执行程序、可写 `/opt/strmgen/data`。
+如用 README 的相对路径，下面的 `WorkingDirectory` 会让数据落在该目录下。
+如果已经用普通账号试跑，建议在服务单元里沿用该账号和组，避免与[固定锁的属主](#多实例与共享锁)不一致。
+必须换账号时，先停止所有共用这把锁的生成器，确认锁目录及锁文件确属本程序且没有符号链接，
+再把它们与数据目录的属主调整为新运行账号。
+
+创建由 root 拥有、权限 `0600` 的 `/etc/strmgen.env`，例如
+`sudo install -m 600 /dev/null /etc/strmgen.env`（**仅首次创建**，不要覆盖已有凭证），
+再用 `sudoedit /etc/strmgen.env` 填入：
+
+```ini
+OPENLIST_TOKEN='替换为 OpenList API token'
+# 启用 Telegram 时亦可填写 TELEGRAM_BOT_TOKEN、TELEGRAM_CHAT_ID。
+```
+
+保存以下内容到 `/etc/systemd/system/strmgen.service`：
+
+```ini
+[Unit]
+Description=STRM Generator Go
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=strmgen
+Group=strmgen
+WorkingDirectory=/opt/strmgen
+EnvironmentFile=/etc/strmgen.env
+ExecStart=/opt/strmgen/strmgen serve --config /opt/strmgen/config.yaml
+Restart=on-failure
+RestartSec=10s
+TimeoutStopSec=60s
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now strmgen
+sudo journalctl -u strmgen -f
+```
+
+修改 YAML 或凭证后用 `sudo systemctl restart strmgen` 生效；修改服务单元时先
+`daemon-reload`。停止用 `sudo systemctl stop strmgen`；程序收到停止信号按取消结束，
+返回非零，日志可出现 `cancelled`。如要与常驻服务共用数据做手动同步，使用同一运行身份。
+
+## 状态备份与恢复
+
+- **备份成套数据**：先停止所有使用该输出和数据库的生成器，再一起备份配置、输出目录和完整
+  状态目录（包括存在的 `-wal`、`-shm`、`-journal`）。凭证文件单独安全保管。
+- **恢复可信备份**：保持原 API 地址、源目录与本地输出映射；更换其中任一项可能被视为新来源，
+  即使新 API 地址指向同一 OpenList，也可能与已有文件发生归属冲突。只改播放用的 `public_url` 不改变来源归属。
+  数据库丢失时不会自动认领已有文件。优先成套恢复；无法恢复时可用一个新的空输出目录和独立状态库重新生成，
+  保留旧文件另行人工核对。
+- **不要盲删残留**：进程可能运行时，不手工删除锁文件或 SQLite 附属文件。正常中断后可以重试，
+  本地 `.strmgen-*.tmp` 与 `.strmgen-ro-*` 残留先核实再处理；不要批量删除或修改归属记录。
+  临时文件和恢复边界见[架构](architecture.md#文件写入与恢复)。
+- **恢复后先预览**：先 `sync --dry-run` 核对操作，确认后再恢复正式同步。升级与回退的数据库兼容性见
+  [版本记录](../CHANGELOG.md)。
 
 ## 多实例与共享锁
 
-同一输出根只能由一个生成器写入。需要多个容器写同一输出时，必须把**完全相同**的
-宿主锁目录对象挂到固定的 `/tmp/strmgen-locks`，并使用一致的 `STRMGEN_UID`／
-`STRMGEN_GID`：
+输出由生成器单写，其他消费者只读。不支持在写入期间让其他程序改动输出或状态。
+本机的固定锁是 `/tmp/strmgen-locks/sync.lock`；即使配置或数据库不同，同一锁对象仍会互斥。
+同一主机的本机进程应使用同一账号，不要在运行时删除锁来换账号。
 
-```bash
-STRMGEN_LOCK_DIR=/srv/strmgen/shared-locks STRMGEN_OUTPUT=/srv/strmgen/output ...
-```
-
-否则必须显式禁止多实例写同一输出。**容器各自私有的 `/tmp` 不能协调共享输出**：
-默认 Compose 的 `/tmp` 是每个容器独立的 tmpfs，其中的同名锁路径不构成跨容器互斥。
-锁目录挂载到 `read_only` 文件系统时仍可写（bind mount 不受 `read_only: true` 限制），
-但必须由运行身份拥有。
-
-## 字幕部署注意
-
-- **网络可达**：字幕下载与 Jellyfin 消费同一稳定地址。容器部署时确认 `public_url`
-  指向的 `/d/` 路由在容器网络内可达；API 地址与下载地址可以不同源，但都必须指向
-  同一 OpenList 实例的同一目录树。
-- **消费者只读**：字幕与 STRM 一样由生成器单写；人工放入或外部工具改动的同名字幕
-  不会被覆盖，长期保留。
-- **扫描关联**：要被 Jellyfin 识别为外部字幕轨，字幕命名需符合其规则
-  （例如 `Movie.zh.srt`）；任意命名的字幕仅按原名复制，是否展示由 Jellyfin 决定。
-- **关闭功能**：把 `sync.subtitles.enabled` 改为 `false`（或删除该段）并重启即可；
-  已下载字幕与原计数保留，不新增计数也不删除。
-- **下载间隔与协议**：默认每秒最多开始一份字幕下载（`download_interval_seconds`，
-  最小 0.5 秒）；115 等对高频请求敏感的提供方建议保持默认或更大间隔。字幕下载
-  客户端默认使用 HTTP/1.1（`use_http2: false`），在协商层禁用 HTTP/2；只有确认
-  提供方与中间链路都支持 HTTP/2 时才显式开启。间隔与协议开关由 `serve` 在启动时
-  读取，修改后需重启生效。
-
-## 边界与 NOT RUN
-
-Slice 3 已接受镜像构建、最小隔离运行、挂载与停止／重启；Slice 6 另有通知容器验收。
-各版本的二进制 Release 和 main 镜像发布结果以对应 GitHub Actions／Release 为准；
-版本与安装入口统一见 [README](../README.md)。
-Slice 4 的外部服务／固定万文件证据见[已关闭记录](roadmap.md#slice-4-已关闭记录)，
-由独立 B 验收及 A 最终接受。Compose 的 `mem_limit: 512m` 是部署配置，
-不是 512 MB 性能验收门槛；客户端播放、代理及更高规模压力不在验收范围。
-
-ARM64 原生实机、Kubernetes／systemd 专属控制器、health／metrics、配置热
-重载和自动备份未验收且不属于当前合同。真实服务仅使用 artifacts 下的专用隔离实例，
-不得以交叉构建、环境 smoke 或合成夹具替代实际证据。
-
-Slice 4 已有隔离 S3/RustFS、OpenList、Jellyfin 和三个辅助脚本按
-[资产清单](https://github.com/kentinya/STRM-Generator-GO/blob/4d16846722f31aa9615494b90df715cf4b5bb6df/docs/slice-4-assets.md) 记录于原开发机，未随 Git 克隆提供。复核时不要求重新部署环境或为验证而停止
-运行实例；按需恢复／停止使用已有脚本，禁止删持久数据。产品发布 Compose 与该隔离
-环境的 Compose 用途分开，不能混用生产或产品部署配置来接管隔离实例。
+若多个容器访问同一输出，必须保留同一输出映射和状态，并把**同一宿主锁目录对象**挂到
+`/tmp/strmgen-locks`，运行身份一致。各容器自己的 `/tmp` 里同名的文件不是同一把锁。
+不能确保共用锁和状态时，不要让多实例写同一输出。

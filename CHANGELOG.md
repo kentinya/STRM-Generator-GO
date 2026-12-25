@@ -1,0 +1,50 @@
+# 版本记录
+
+以下版本对应 [GitHub 发布标签](https://github.com/kentinya/STRM-Generator-GO/tags)。
+
+## 升级前必读
+
+先[停服务并备份配置、输出和完整状态目录](docs/deployment.md#状态备份与恢复)，再替换
+二进制或镜像。保留原数据库、输出映射和共享锁；不要用新包的示例覆盖原配置，也不要删库升级。
+先 `sync --dry-run`，确认后再恢复正式同步；Compose 见[应用配置变更](docs/deployment.md#应用配置变更)。
+
+- v1.3.2 可沿用 v1.3.1 的配置和数据库，不需要迁移。v1.3.1 同样兼容 v1.3.0。
+- 从 v1.2.1 升级到 v1.3.0 或更新版本，首次正式同步会把状态库迁移到 schema 3，
+  保留原有归属、路径、完整轮次和缺失计数。dry-run 可读取迁移前后的数据库，但不会执行迁移。
+  回退到 v1.2.1 时，必须停服务并恢复升级前的成套备份；该版本不能打开 schema 3 的库。
+
+## 未发布
+
+- 重整安装、配置和故障排查文档，增加 Compose 和 systemd 持久化凭证示例。
+- 本机示例改用 OpenList 常用端口 5244，输出与 SQLite 分别置于 `./data/output/` 和 `./data/state/`。
+  这不改变现有配置或运行规则。
+
+## [v1.3.2](https://github.com/kentinya/STRM-Generator-GO/releases/tag/v1.3.2) — 2026-12-25
+
+- 清理归属文件时，顺带移除该路径上的空父目录。保留输出根和非空目录，不补扫历史空目录。
+
+## [v1.3.1](https://github.com/kentinya/STRM-Generator-GO/releases/tag/v1.3.1) — 2026-11-23
+
+- 字幕下载新增可配置间隔；默认使用 HTTP/1.1，支持显式允许 HTTPS 协商 HTTP/2。
+- Telegram 摘要分列 STRM、字幕和扩展名过滤统计；CLI 的过滤统计口径不变。
+
+## [v1.3.0](https://github.com/kentinya/STRM-Generator-GO/releases/tag/v1.3.0) — 2026-11-20
+
+- 新增可选的按目录补下载外挂字幕，保留原名与字节，不覆盖既有文件。
+  已归属字幕可按完整轮计数清理，dry-run 可预览下载和清理；旧配置默认不启用字幕。
+
+## [v1.2.1](https://github.com/kentinya/STRM-Generator-GO/releases/tag/v1.2.1) — 2026-11-12
+
+- Telegram 通知改用 HTML 排版，加上图标和可展开明细，保留超量文本清单。不需要改配置。
+
+## [v1.2.0](https://github.com/kentinya/STRM-Generator-GO/releases/tag/v1.2.0) — 2026-11-12
+
+- 新增可选的 Telegram 运行摘要、文件变化和已提交清理进度。默认关闭，兼容 v1.1.0 配置。
+
+## [v1.1.0](https://github.com/kentinya/STRM-Generator-GO/releases/tag/v1.1.0) — 2026-10-26
+
+- 新增自定义媒体扩展名；不配置则沿用默认列表。被排除的已归属输出可进入正常清理流程。
+
+## [v1.0.0](https://github.com/kentinya/STRM-Generator-GO/releases/tag/v1.0.0) — 2026-10-22
+
+- 首次发布 Linux amd64／arm64 二进制，提供目录镜像、增量 STRM 生成、安全清理、预览和定时同步。
