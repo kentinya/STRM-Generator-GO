@@ -7,10 +7,10 @@ Task ID: FIX-CLEANUP-DIR
 Task Type: standalone-fix
 Parent Slice: NONE
 Related Slice: 7
-Status: IN PROGRESS
+Status: READY FOR B REVIEW
 Task Base: bb91670a506f6f090bb78f5b72c7cd8c61952b90
 Contract Checkpoint: adfa913467ca4364ac218265ca94734832a28b57
-Implementation Head: NOT SET
+Implementation Head: 747ecb5a41a95b8c54aef3aa05c73f0189c7f88f
 Independent B Review: PENDING
 Difficulty: Medium
 Test Level: T4
@@ -36,7 +36,19 @@ Test Level: T4
 
 ## Task Report
 
-尚未实施。
+实现候选仅在现有文件清理路径中沿父目录执行 descriptor-relative rmdir。遇到
+非空目录停止；保留输出根、符号链接、其他内容和无归属记录的历史目录。异常保留归属，
+重跑重核后继续，目录动作不计入文件统计。
+
+- DIR-1／DIR-2：Go 聚焦回归和 sync Mirror 合成夹具通过；验证三轮和 dry-run 保留、
+  正式轮逐级删除、非空与无关目录保留。
+- DIR-3：注入空目录移除后的父目录同步失败，验证归属、计数与轮次不推进，下一轮重核后
+  继续清理；既有 CLI 删除失败、中断、重跑测试也通过。
+- 完整质量门在隔离临时夹具中复跑通过；race 10 包、sync 19/19、serve 9/9、
+  amd64 容器 7/7、arm64 OCI 检查和双架构构建通过。隔离 OpenList v4.2.7
+  8 场景及既有真实 CLI Mirror 通过；新增目录行为由 Go 与合成 CLI 直接验证。
+- 首次失败、夹具调整、重跑和产物身份见 `artifacts/validation-evidence/fix-cleanup-dir-TZZPya/INDEX.md`。
+  不涉及生产、Jellyfin／插件、ARM64 实机、规模测量或发布。独立 B 审查待完成。
 
 ## 历史关闭记录
 
