@@ -1,5 +1,45 @@
 # NO ACTIVE IMPLEMENTATION TASK
 
+## FIX-CLEANUP-DIR — 清理输出文件后移除空父目录
+
+```text
+Task ID: FIX-CLEANUP-DIR
+Task Type: standalone-fix
+Parent Slice: NONE
+Related Slice: 7
+Status: PLANNED
+Task Base: bb91670a506f6f090bb78f5b72c7cd8c61952b90
+Contract Checkpoint: NOT SET
+Implementation Head: NOT SET
+Independent B Review: PENDING
+Difficulty: Medium
+Test Level: T4
+```
+
+### 目标与范围
+
+当前清理删除已归属的 STRM／字幕，但不移除因此变空的镜像目录。本修复沿已通过
+原有清理资格与重核的文件路径，从直接父目录向上尝试删除空目录；输出根不删除。
+不重开 Slice 7，不修改清理开关、门槛、远端判定、统计口径、SQLite schema 或锁。
+
+| 验收项 | 待验证行为 |
+|---|---|
+| DIR-1 | 实际清理后逐级去掉空父目录；到非空目录或输出根即停。dry-run 和未达到阈值的轮次不改目录。 |
+| DIR-2 | 仅尝试已通过文件安全检查的路径上的空目录，不递归、不扫历史目录；保留其他文件、子目录、符号链接与输出根。STRM 和字幕共用此逻辑。 |
+| DIR-3 | 文件解绑或目录移除后发生错误／中断，保留剩余归属与既有证据，不推进失败轮；重核后用仍在库中的文件路径继续收敛，计数只反映文件实际动作。 |
+
+### 验证与非目标
+
+聚焦 Go 和 CLI 夹具覆盖嵌套、保护、预览、轮次及故障重跑；跑质量门、race、sync／serve
+及适用的隔离服务和打包检验。按层报告不可用项。不清扫已无归属记录的历史遗留，
+不改变生产输出、不发布、不自签独立 B。
+
+## Task Report
+
+尚未实施。
+
+## 历史关闭记录
+
 Slice 1–7 和独立修复 FIX-TG-01、FIX-SUB-01 均已通过审查并关闭。
 
 ## FIX-SUB-01 — 字幕下载兼容与 Telegram 分类统计
