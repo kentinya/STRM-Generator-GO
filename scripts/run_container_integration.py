@@ -16,11 +16,13 @@ non-zero exit, never silently skipped.
 Usage:
     python3 scripts/run_container_integration.py \
         --image strmgen:task-3.2-amd64 \
+        --hooks-binary artifacts/bin/strmgen-testhooks \
         --arm64-oci artifacts/task-3.2/strmgen-arm64.oci.tar \
         --output-dir artifacts/validation-evidence/task-3.2-final/container
 """
 import argparse
 import copy
+import fcntl
 import gzip
 import hashlib
 import io
@@ -58,6 +60,7 @@ ALL_SCENARIOS = [
     "minimal_run",
     "serve_lifecycle",
     "cross_container_busy",
+    "unreadable_lease",
     "compose_lifecycle",
     "notifications",
     "subtitle_lifecycle",
@@ -615,6 +618,61 @@ def scenario_cross_container_busy(h, results, image):
     }
 
 
+def scenario_unreadable_lease(h, results, image, hooks_binary=None):
+    check(hooks_binary is not None and hooks_binary.is_file(),
+          "unreadable_lease requires --hooks-binary")
+    cfg = h.write_config("unreadable-lease", h.server())
+    db = h.state / "strmgen.db"
+    name = f"strmgen-lease-retry-{h.run_id}"
+    lease = h.locks / "round-fixture.lock"
+    bad_payload = "invalid-json-fixture-marker"
+    diagnostic = "active runtime lease is unreadable"
+    with lease.open("x") as held:
+        held.write(bad_payload)
+        held.flush()
+        os.chmod(lease, 0o600)
+        os.chown(lease, h.uid, h.gid)
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+        for mode in ("sync", "preview"):
+            command = ["sync", "--config", "/etc/strmgen/config.yaml"]
+            if mode == "preview":
+                command.append("--dry-run")
+            run = h.run_once(cfg, f"strmgen-lease-{mode}-{h.run_id}", command=command)
+            check(run.returncode == 1 and run.stderr.strip() == diagnostic,
+                  f"{mode} did not report the unreadable lease: {run.returncode} {run.stderr}")
+
+        args = h.common_run_args(cfg, name, rm=False)
+        started = docker(["run", "-d", *args[1:], "-e", "OPENLIST_TOKEN",
+                          "-e", "STRMGEN_TEST_SERVE_INTERVAL_MS=500",
+                          "-v", f"{hooks_binary.resolve()}:/usr/local/bin/strmgen:ro",
+                          image], env=h._env())
+        check(started.returncode == 0, f"serve did not start: {started.stderr}")
+        h.containers.append(name)
+
+        def retries_reported():
+            logs = docker(["logs", name], timeout=10)
+            check("result: fatal" not in logs.stdout, f"serve stopped retrying: {logs.stderr}")
+            combined = logs.stdout + logs.stderr
+            check(bad_payload not in combined and lease.name not in combined, "lease details leaked")
+            return logs.stdout.count("result: failure") >= 2 and logs.stderr.count(diagnostic) >= 2
+
+        check(wait_for(retries_reported, 15, "no retry"), "serve did not retry an unreadable active lease")
+        check(lease.is_file() and lease.read_text() == bad_payload, "a failed admission changed the active lease")
+        check(not any(h.state.iterdir()) and not any(h.out.iterdir()), "a failed admission touched output/state")
+
+    def recovered():
+        return "result: success" in docker(["logs", name], timeout=10).stdout
+
+    check(wait_for(recovered, 30, "no successful round") and epoch(db) >= 1,
+          "serve did not commit after the lease was released")
+    check(not lease.exists(), "released lease was not reaped")
+    check((h.out / "Movies" / "Sample.strm").is_file(), "serve did not generate output after release")
+    results["unreadable_lease"] = {"sync_exit": 1, "dry_run_exit": 1, "serve_retried": True,
+                                  "serve_recovered": True, "released_lease_reaped": True}
+    h.stop(name)
+
+
 def scenario_compose_lifecycle(h, results, image):
     api = h.server()
     cfg = h.write_config("compose", api, interval_minutes=60)
@@ -713,10 +771,14 @@ def scenario_container_notifications(h, results, image, hooks_binary=None):
           "--hooks-binary must point at the strmgen_testhooks build")
     receiver = TelegramReceiver(host="0.0.0.0")
     try:
+        invalid_media = "Bad\x01Name.mkv"
+        invalid_subtitle = "Bad\x01Subtitle.srt"
         dirs = {"/Movies": [
             {"name": f"F{i:02d}.mkv", "is_dir": False, "size": 10,
              "hash_info": {"sha1": "ffffffffffffffffffffffffffffffffffffffff"}}
             for i in range(30)]}
+        dirs["/Movies"].extend({"name": name, "is_dir": False, "size": 10}
+                                for name in (invalid_media, invalid_subtitle))
         api = h.server(directories=dirs)
         cfg = h.cfg_dir / "notify.yaml"
         cfg.write_text(config_document(api) + """
@@ -760,8 +822,17 @@ notifications:
         run_out, run_err = proc.communicate(timeout=120)
         run = subprocess.CompletedProcess(proc.args, proc.returncode, run_out, run_err)
         check(run.returncode == 0, f"container notification run failed: {run.stderr}")
+        check(run.stdout.count(" invalid_names=1 errors=0 partial=false ") == 2,
+              f"CLI did not count only the enabled invalid entries: {run.stdout}")
         messages = receiver.messages()
         check(len(messages) == 2, f"messages = {len(messages)}, want one per sync round")
+        for message in messages:
+            body = visible_text(message["text"])
+            check("🔎 扩展名过滤 0\n🚫 非法名称跳过 1\n🎬 字幕已关闭" in body,
+                  f"invalid names were not reported separately from extension filtering:\n{body}")
+            check("❌ 处理错误 0" in body, f"invalid names were counted as processing errors:\n{body}")
+            check("Name.mkv" not in body and "Subtitle.srt" not in body,
+                  "the summary exposed an invalid remote name")
         first_raw = messages[0]["text"]
         first = visible_text(first_raw)
         check(messages[0].get("parse_mode") == "HTML", "container summary must request HTML parse mode")
@@ -776,6 +847,8 @@ notifications:
         check(len(docs) == 1, f"documents = {len(docs)}, want exactly one listing")
         listing = docs[0]["document"]
         check("事件总数: 30" in listing, f"listing trailer missing:\n{listing[:300]}")
+        check("Name.mkv" not in listing and "Subtitle.srt" not in listing,
+              "the event listing exposed an invalid remote name")
         for i in range(30):
             check(f"来源 0 新增 F{i:02d}.strm" in listing, f"listing misses F{i:02d}.strm")
         stdout_lines = run.stdout.splitlines()
@@ -797,6 +870,7 @@ notifications:
         receiver.close()
     results["notifications"] = {
         "container_summaries": True,
+        "invalid_names_per_round": 1,
         "attachment_verified": True,
         "tmp_cleanup_verified": True,
         "redaction_verified": True,
@@ -863,6 +937,7 @@ SCENARIOS = {
     "minimal_run": scenario_minimal_run,
     "serve_lifecycle": scenario_serve_lifecycle,
     "cross_container_busy": scenario_cross_container_busy,
+    "unreadable_lease": scenario_unreadable_lease,
     "compose_lifecycle": scenario_compose_lifecycle,
     "notifications": scenario_container_notifications,
     "subtitle_lifecycle": scenario_subtitle_lifecycle,
@@ -888,7 +963,7 @@ def main():
     parser.add_argument("--arm64-oci", help="arm64 OCI archive produced by buildx")
     parser.add_argument("--hooks-binary",
                         help="strmgen_testhooks binary bind-mounted over the entrypoint "
-                             "for the notifications scenario; the image is never modified")
+                             "for notifications and unreadable_lease; the image is never modified")
     parser.add_argument("--scenario", default="all",
                         help="'all' or a comma-separated subset: " + ", ".join(ALL_SCENARIOS))
     parser.add_argument("--output-dir", required=True)
@@ -933,7 +1008,7 @@ def main():
                 scenario_arm64_oci(harness, results, Path(args.arm64_oci) if args.arm64_oci else None)
             else:
                 scenario = SCENARIOS[name]
-                if name == "notifications":
+                if name in ("notifications", "unreadable_lease"):
                     scenario(harness, results, image,
                              hooks_binary=Path(args.hooks_binary) if args.hooks_binary else None)
                 else:

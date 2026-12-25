@@ -2400,29 +2400,33 @@ def scenario_mirror_cleanup(h, results):
     def remove_name(dirs, name):
         dirs["/Movies"] = [entry for entry in dirs["/Movies"] if entry["name"] != name]
 
-    # Main path: a persistent invalid file name does not block creation or
+    # Main path: persistent invalid names do not block creation or
     # the three committed missing counts. Dry-run still only previews and
     # the next real sync prunes the empty parents of the deleted STRM.
     hh, api, dirs, root, db, cfg = setup("cleanup-main")
-    dirs["/Movies"].append({"name": "Bad\x01Name.mkv", "is_dir": False, "size": 1})
+    for name in ("Bad\x01Name.mkv", ".mkv", ".mp4"):
+        dirs["/Movies"].append({"name": name, "is_dir": False, "size": 1})
     item = dirs["/Movies"].pop(0)
     dirs["/Movies"].append({"name": "Series", "is_dir": True})
     dirs["/Movies/Series"] = [{"name": "Season", "is_dir": True}]
     dirs["/Movies/Series/Season"] = [item]
     rel = "Series/Season/A.strm"
     dry = hh.run(cfg, dry_run=True)
-    check(dry.returncode == 0 and "created=2" in dry.stdout, f"cleanup dry-run: {dry.stdout} {dry.stderr}")
+    check(dry.returncode == 0 and "created=2" in dry.stdout and "invalid_names=3" in dry.stdout,
+          f"cleanup dry-run: {dry.stdout} {dry.stderr}")
     check(not root.exists() and not db.exists(), "cleanup dry-run created state")
     first = hh.run(cfg)
-    check(first.returncode == 0 and "created=2" in first.stdout and "invalid_names=1" in first.stdout,
+    check(first.returncode == 0 and "created=2" in first.stdout and "invalid_names=3" in first.stdout,
           f"cleanup seed: {first.stdout} {first.stderr}")
+    check(not (root / ".strm").exists() and ".strm" not in ownership_details(db),
+          "a name without a stem created a hidden STRM or an ownership row")
     (root / "unrelated-empty").mkdir()
     remove_name(dirs, "Series")
     del dirs["/Movies/Series"]
     del dirs["/Movies/Series/Season"]
     for round_number in range(1, 4):
         run = hh.run(cfg)
-        check(run.returncode == 0 and "deleted=0" in run.stdout and "invalid_names=1" in run.stdout,
+        check(run.returncode == 0 and "deleted=0" in run.stdout and "invalid_names=3" in run.stdout,
               f"missing round {round_number}: {run.stdout} {run.stderr}")
         check((root / rel).exists(), f"round {round_number} deleted the target early")
         details = ownership_details(db)
@@ -2438,7 +2442,7 @@ def scenario_mirror_cleanup(h, results):
     check(db.read_bytes() == before_db and read_db(db)["rounds"] == before_rounds,
           "preview changed the database")
     fourth = hh.run(cfg)
-    check(fourth.returncode == 0 and "deleted=1" in fourth.stdout and "invalid_names=1" in fourth.stdout,
+    check(fourth.returncode == 0 and "deleted=1" in fourth.stdout and "invalid_names=3" in fourth.stdout,
           f"qualified delete: {fourth.stdout} {fourth.stderr}")
     check(not (root / "Series").exists(), "qualified target or its empty parents still exist")
     check((root / "B.strm").exists(), "unrelated target was removed")

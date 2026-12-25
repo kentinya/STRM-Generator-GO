@@ -23,6 +23,10 @@ import (
 // exclusive lock).
 var ErrBusy = errors.New("another sync is already running")
 
+// ErrLeaseUnreadable reports a held lease whose scope cannot be verified.
+// Do not admit a round until the lease can be understood or is released.
+var ErrLeaseUnreadable = errors.New("active runtime lease is unreadable")
+
 const (
 	runtimeLockDir = "/tmp/strmgen-locks"
 	legacyLockFile = "sync.lock"
@@ -104,6 +108,7 @@ func acquireRoundAt(ctx context.Context, dirPath string, outputs []string, datab
 	if len(scopes) == 0 {
 		return nil, errors.New("runtime lock requires a scope")
 	}
+	// Keep the scope-array format readable by existing releases.
 	record, err := json.Marshal(scopes)
 	if err != nil || len(record) > maxScopeBytes {
 		return nil, errors.New("runtime lock scope exceeds limit")
@@ -243,11 +248,11 @@ func checkRoundLease(dir *securepath.Dir, name string, scopes []securepath.PathS
 	data, err := io.ReadAll(io.LimitReader(file, maxScopeBytes+1))
 	var active []securepath.PathScope
 	if err != nil || len(data) > maxScopeBytes || json.Unmarshal(data, &active) != nil || len(active) == 0 {
-		return false, errors.New("cannot read active runtime lease")
+		return false, ErrLeaseUnreadable
 	}
 	for _, other := range active {
 		if len(other.Inodes) == 0 || len(other.Inodes) > len(other.Components)+1 {
-			return false, errors.New("invalid active runtime scope")
+			return false, ErrLeaseUnreadable
 		}
 		for _, ours := range scopes {
 			if ours.Overlaps(other) {

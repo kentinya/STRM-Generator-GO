@@ -915,16 +915,16 @@ func TestSubtitleLegacyBlockStillSucceeds(t *testing.T) {
 // resolved feature switch into the summary inputs. A partial round still
 // counts the actions that actually happened.
 func TestBuildRunInfoCarriesSubtitleClassification(t *testing.T) {
-	n := &notifier{threshold: 3, sources: 1, subtitlesEnabled: true}
+	n := &notifier{threshold: 3, sources: 2, subtitlesEnabled: true}
 	report := &reconciler.Report{
 		DryRun: false,
 		Sources: []reconciler.SourceResult{
-			{SourceIndex: 0, Created: 2, Filtered: 5, ExtensionFiltered: 2,
+			{SourceIndex: 0, Created: 2, Filtered: 5, ExtensionFiltered: 2, InvalidNames: 3,
 				Errors: 2, SubtitleErrors: 1, RoundErrors: 1,
 				Conflicts: 1, SubtitleConflicts: 1,
 				Retained: 2, SubtitleRetained: 1,
 				SubtitlesDownloaded: 1, SubtitlesSkipped: 2, SubtitlesFailed: 3},
-			{SourceIndex: 1, Deleted: 1, Reclaimed: 1,
+			{SourceIndex: 1, Deleted: 1, Reclaimed: 1, InvalidNames: 2,
 				SubtitlesDeleted: 4, SubtitlesReclaimed: 5, Partial: true},
 		},
 	}
@@ -940,6 +940,9 @@ func TestBuildRunInfoCarriesSubtitleClassification(t *testing.T) {
 	// and retained rows never leak into the STRM section.
 	if info.Stats.Filtered != 2 {
 		t.Fatalf("extension filtered = %d, want 2", info.Stats.Filtered)
+	}
+	if info.Stats.InvalidNames != 5 {
+		t.Fatalf("invalid names = %d, want 5 across both sources", info.Stats.InvalidNames)
 	}
 	if info.Stats.Errors != 0 || info.Stats.Conflicts != 0 || info.Stats.Retained != 1 {
 		t.Fatalf("STRM-specific stats = %+v, want errors=0 conflicts=0 retained=1", info.Stats)

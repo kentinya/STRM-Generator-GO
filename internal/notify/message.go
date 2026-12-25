@@ -52,17 +52,19 @@ const (
 // established meaning; failure counts, diagnostic counts and staged missing
 // observations are never mixed into these numbers. Filtered counts the scanned
 // non-directory entries that match neither configured extension list; the
-// command line keeps its separate historical filtered count.
+// command line keeps its separate historical filtered count. InvalidNames
+// counts selected media and enabled subtitle entries skipped by path mapping.
 type Stats struct {
-	Created   int
-	Updated   int
-	Skipped   int
-	Filtered  int
-	Deleted   int
-	Reclaimed int
-	Retained  int
-	Conflicts int
-	Errors    int
+	Created      int
+	Updated      int
+	Skipped      int
+	Filtered     int
+	InvalidNames int
+	Deleted      int
+	Reclaimed    int
+	Retained     int
+	Conflicts    int
+	Errors       int
 }
 
 // SubtitleStats carries the per-round subtitle counters for the dedicated
@@ -369,6 +371,7 @@ func headWithInstance(info RunInfo, instance string) string {
 		// sections and covers exactly one count per scanned non-directory entry
 		// that matches neither configured list.
 		fmt.Fprintf(b, "🔎 扩展名过滤 %d\n", s.Filtered)
+		fmt.Fprintf(b, "🚫 非法名称跳过 %d\n", s.InvalidNames)
 		if info.SubtitlesEnabled {
 			st := info.Subtitles
 			b.WriteString("🎬 字幕\n")

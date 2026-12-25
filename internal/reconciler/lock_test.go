@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -134,5 +135,57 @@ func TestLockAdmissionWaitCanBeCancelled(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) {
 		lock.Release()
 		t.Fatalf("admission wait did not return the context error: %v", err)
+	}
+}
+
+func TestUnreadableActiveLeaseBlocksUntilReleased(t *testing.T) {
+	for _, tc := range []struct{ name, payload string }{
+		{"malformed JSON", "not json"},
+		{"unknown format", `{"version":2,"scopes":[]}`},
+		{"empty scopes", `[]`},
+		{"invalid scope", `[{"Inodes":[]}]`},
+		{"oversized", strings.Repeat(" ", maxScopeBytes+1)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base := t.TempDir()
+			lockDir := filepath.Join(base, "locks")
+			dir, err := openLockDir(lockDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer dir.Close()
+			name := roundPrefix + "test" + roundSuffix
+			file, err := openLockFile(dir, name, os.O_CREATE|os.O_EXCL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer file.Close()
+			if _, err := file.WriteString(tc.payload); err != nil {
+				t.Fatal(err)
+			}
+			if err := flockExclusive(file); err != nil {
+				t.Fatal(err)
+			}
+			outputs := []string{filepath.Join(base, "out")}
+			if lock, err := acquireRoundAt(t.Context(), lockDir, outputs, ""); !errors.Is(err, ErrLeaseUnreadable) {
+				lock.Release()
+				t.Fatalf("acquire with active unreadable lease: %v", err)
+			}
+			path := filepath.Join(lockDir, name)
+			if got, err := os.ReadFile(path); err != nil || string(got) != tc.payload {
+				t.Fatalf("active lease was altered or removed: %v", err)
+			}
+			if err := file.Close(); err != nil {
+				t.Fatal(err)
+			}
+			lock, err := acquireRoundAt(t.Context(), lockDir, outputs, "")
+			if err != nil {
+				t.Fatalf("acquire after the holder released its lease: %v", err)
+			}
+			defer lock.Release()
+			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("stale lease was not reaped: %v", err)
+			}
+		})
 	}
 }

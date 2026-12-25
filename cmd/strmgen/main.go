@@ -106,9 +106,9 @@ type roundDeps struct {
 // entry point. It acquires the cross-process scope lock, prepares the output
 // roots, opens the ownership store, runs the reconciler and releases every
 // resource before returning. A busy lock is reported as scheduler.Result.Busy
-// and never reaches the reconciler. Startup resource failures (lock resource,
-// output root or database initialization) are fatal on the first round and a
-// retryable failure on later serve ticks.
+// and never reaches the reconciler. A held but unreadable lease is retryable;
+// unsafe lock resources are fatal. Output and database initialization errors
+// are fatal on the first round and retryable on subsequent serve ticks.
 func runRound(ctx context.Context, deps roundDeps, first bool) (*reconciler.Report, scheduler.Result) {
 	outputs := make([]string, 0, len(deps.resolved.Sources))
 	for _, src := range deps.resolved.Sources {
@@ -122,7 +122,9 @@ func runRound(ctx context.Context, deps roundDeps, first bool) (*reconciler.Repo
 		if errors.Is(err, reconciler.ErrBusy) {
 			return nil, scheduler.Result{Busy: true}
 		}
-		// A lock resource error is never recoverable in-process.
+		if errors.Is(err, reconciler.ErrLeaseUnreadable) {
+			return nil, scheduler.Result{Err: reconciler.ErrLeaseUnreadable}
+		}
 		return nil, scheduler.Result{Fatal: true, Err: errors.New("runtime lock is unavailable or unsafe")}
 	}
 	defer lock.Release()
@@ -260,6 +262,9 @@ func runSync(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "sync cancelled")
 		return exitRuntime
 	case result.Err != nil:
+		if errors.Is(result.Err, reconciler.ErrLeaseUnreadable) {
+			fmt.Fprintln(stderr, result.Err)
+		}
 		return exitRuntime
 	}
 	return exitOK

@@ -100,13 +100,17 @@ func IsMedia(name string) bool {
 
 // LocalRelative maps a remote directory and entry name onto a local relative
 // path using forward slashes, replacing the media extension with ".strm".
+// A name consisting solely of its extension has no stem and is rejected.
 // The remote directory is assumed already validated (absolute, clean).
 func LocalRelative(remoteDir, name string) (string, error) {
 	if err := ValidateSegment(name); err != nil {
 		return "", err
 	}
-	rel := strings.TrimPrefix(remoteDir, "/")
 	stem := strings.TrimSuffix(name, path.Ext(name))
+	if stem == "" {
+		return "", errors.New("file name has no stem")
+	}
+	rel := strings.TrimPrefix(remoteDir, "/")
 	if rel == "" {
 		mapped := stem + ".strm"
 		if len(mapped) > MaxRelativePathBytes {

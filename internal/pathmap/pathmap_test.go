@@ -23,6 +23,7 @@ func TestLocalRelative(t *testing.T) {
 		dir, name, want string
 	}{
 		{"", "A.mkv", "A.strm"},
+		{"", "..mkv", "..strm"},
 		{"科幻", "A #100%.mkv", "科幻/A #100%.strm"},
 		{"sub/deep", "B.mp4", "sub/deep/B.strm"},
 	}
@@ -38,7 +39,7 @@ func TestLocalRelative(t *testing.T) {
 }
 
 func TestLocalRelativeRejectsBadNames(t *testing.T) {
-	for _, name := range []string{"", ".", "..", "a/b.mkv", "a\\b.mkv", "a\x00b.mkv"} {
+	for _, name := range []string{"", ".", "..", ".mkv", ".mp4", "a/b.mkv", "a\\b.mkv", "a\x00b.mkv"} {
 		if _, err := LocalRelative("", name); err == nil {
 			t.Fatalf("expected rejection for %q", name)
 		}

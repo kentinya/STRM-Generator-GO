@@ -240,6 +240,7 @@ func buildRunInfo(n *notifier, mode string, started time.Time, syncDuration time
 		// Telegram uses the dual-list extension count; the historical CLI
 		// filtered field keeps its separate meaning and is never reused here.
 		info.Stats.Filtered += src.ExtensionFiltered
+		info.Stats.InvalidNames += src.InvalidNames
 		info.Stats.Deleted += src.Deleted
 		info.Stats.Reclaimed += src.Reclaimed
 		// Known subtitle-specific safety/error facts belong to the subtitle

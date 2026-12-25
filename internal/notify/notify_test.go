@@ -146,7 +146,7 @@ func TestBuildMessageSuccessWithoutEvents(t *testing.T) {
 		CompletedSources:  2,
 		IncompleteSources: 0,
 		StatsAvailable:    true,
-		Stats:             Stats{Skipped: 4, Filtered: 1},
+		Stats:             Stats{Skipped: 4, Filtered: 1, InvalidNames: 2},
 		Threshold:         3,
 	}
 	text, attachment := BuildMessage(info, nil)
@@ -162,8 +162,7 @@ func TestBuildMessageSuccessWithoutEvents(t *testing.T) {
 		"➕ 新增 0 · ✏️ 更新 0",
 		"🗑️ 实际删除 0 · ♻️ 归属回收 0",
 		"⏭️ 未变化跳过 4",
-		"🔎 扩展名过滤 1",
-		"🎬 字幕已关闭",
+		"🔎 扩展名过滤 1\n🚫 非法名称跳过 2\n🎬 字幕已关闭",
 		"🛡️ 安全保留 0 · ⚠️ 冲突 0 · ❌ 处理错误 0",
 		"📂 来源 2 · 完成 2 / 未完成 0",
 		"⏱️ 同步耗时 10.0 秒",
@@ -193,7 +192,7 @@ func TestBuildMessageCountsUnavailableOnInitFailure(t *testing.T) {
 		t.Fatalf("counts must be unavailable, not zero:\n%s", text)
 	}
 	if strings.Contains(text, "➕ 新增 0") {
-		t.Fatalf("init failure must not render the nine counters as zero:\n%s", text)
+		t.Fatalf("init failure must not render counters as zero:\n%s", text)
 	}
 }
 
@@ -1204,8 +1203,7 @@ func TestBuildMessageSeparatesSTRMAndSubtitleSections(t *testing.T) {
 		"📄 STRM",
 		"➕ 新增 2 · ✏️ 更新 1",
 		"⏭️ 未变化跳过 4",
-		"🔎 扩展名过滤 3",
-		"🎬 字幕",
+		"🔎 扩展名过滤 3\n🚫 非法名称跳过 0\n🎬 字幕",
 		"📥 下载 1 · ⏭️ 已有跳过 2",
 		"❌ 处理失败 3 · 🗑️ 实际删除 1 · ♻️ 归属回收 2",
 	} {
@@ -1295,6 +1293,9 @@ func TestBuildMessageInitFailureHidesBothSections(t *testing.T) {
 	}
 	if strings.Contains(text, "扩展名过滤") {
 		t.Fatalf("init failure must not render the filter count:\n%s", text)
+	}
+	if strings.Contains(text, "非法名称跳过") {
+		t.Fatalf("init failure must not render the invalid-name count:\n%s", text)
 	}
 	if !strings.Contains(text, "统计：不可用") {
 		t.Fatalf("init failure must mark statistics unavailable:\n%s", text)
