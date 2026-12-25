@@ -47,7 +47,6 @@
     "AGENTS.md",
     "CLAUDE.md",
     "README.md",
-    "SLICE.md",
     "TASK.md",
     "cmd/strmgen/.gitkeep",
     "config.example.yaml",

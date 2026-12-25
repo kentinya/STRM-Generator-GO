@@ -7,7 +7,6 @@ V4.4 为基础业务合同，本文件同时维护已验收的扩展名与通知
 Telegram 通知增量已通过 A 最终审查并 PASS / CLOSED。Task 6.1 本地范围已独立 B PASS，
 真实送达及用户提供的截图／接收附件已核对，业务规则见 R-14。见
 [Slice 6](https://github.com/kentinya/STRM-Generator-GO/blob/03e9e94f431bcf1367e6c65bec13829db43a09ee/SLICE.md#closure-packet)。
-任务状态见 [TASK](../TASK.md)。
 
 | ID | 要求与验收含义 |
 |---|---|
@@ -28,7 +27,8 @@ Telegram 通知增量已通过 A 最终审查并 PASS / CLOSED。Task 6.1 本地
 
 ## 外挂字幕
 
-R-15 是 Slice 7 已验收的字幕增量，完整合同和最终决定见 [SLICE](../SLICE.md#closure-packet)。
+R-15 是 Slice 7 已验收的字幕增量，完整合同和最终决定见
+[Slice 7 关闭记录](https://github.com/kentinya/STRM-Generator-GO/blob/f32c0b099b65897c1a6fd032d546569556e342a7/SLICE.md#closure-packet)。
 下载间隔、默认 HTTP/1.1 字幕客户端与 Telegram 分类统计自 v1.3.1 起适用。
 
 ### 配置与目录资格

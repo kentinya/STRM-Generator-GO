@@ -241,7 +241,7 @@ export TELEGRAM_CHAT_ID='替换为目标 Chat ID'
 从 v1.3.0 升级到 v1.3.1 可以继续使用已有配置和状态库。启用外挂字幕时，每轮下载
 默认间隔 1 秒，字幕下载默认走 HTTP/1.1。下载间隔和协议均可单独配置。Telegram
 摘要分别显示 STRM、字幕及两份扩展名列表之外的文件数。配置见[外挂字幕](#外挂字幕)，
-修复范围见[独立审查记录](TASK.md#独立-b-最终复评)。
+修复范围见[发布记录](docs/roadmap.md#独立修复-fix-sub-01-已关闭记录)。
 先停止生成器并备份输出、状态目录（含 SQLite sidecar）和配置，再替换二进制或镜像。
 保留原数据库、输出映射和共享锁目录，先运行 `sync --dry-run`，核对后恢复同步。
 
@@ -277,7 +277,7 @@ export TELEGRAM_CHAT_ID='替换为目标 Chat ID'
 源码构建使用仓库固定的 Go SDK；开发、测试和依赖安装统一见[开发流程](docs/development-workflow.md)。
 发布包提供双架构构建，ARM64 原生实机运行尚未验收；分层证据与历史限制见[路线图](docs/roadmap.md)。
 
-仓库维护以下 10 份文档；已完成任务的过程记录保存在固定 Git 检查点。
+已完成任务的过程记录保存在[固定 Git 检查点](docs/development-workflow.md#历史记录)。
 
 | 文档 | 内容 |
 |---|---|
@@ -287,8 +287,7 @@ export TELEGRAM_CHAT_ID='替换为目标 Chat ID'
 | [架构](docs/architecture.md) | 模块职责、数据流、持久化与并发 |
 | [开发流程](docs/development-workflow.md) | 固定环境、测试、证据和历史记录 |
 | [路线图](docs/roadmap.md) | 已交付能力、验收索引和边界 |
-| [SLICE](SLICE.md) | 历史能力合同与验收 |
-| [TASK](TASK.md) | 交付记录与历史入口 |
+| [TASK](TASK.md) | 任务模板：要做什么、怎么做、目标是什么 |
 | [AGENTS](AGENTS.md) | 仓库开发约束 |
 | [CLAUDE](CLAUDE.md) | 开发工具入口 |
 

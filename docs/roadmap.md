@@ -2,9 +2,9 @@
 
 V4.4、自定义扩展名、Telegram 通知与外挂字幕均已验收，Slice 1–7 PASS / CLOSED。
 独立修复 FIX-TG-01 已 B PASS / CLOSED：本地审查及回归通过，完整真实消息预览
-已发送并获用户满意确认。验收见 [TASK](../TASK.md#已关闭任务索引)。
+已发送并获用户满意确认。验收见[关闭记录](https://github.com/kentinya/STRM-Generator-GO/blob/1f193b798744ef96083a788a7deeb37d4e6c5b0c/TASK.md)。
 业务规则见[需求](requirements.md)，按目录下载与清理外挂字幕的合同与最终验收见
-[Slice 7](../SLICE.md#closure-packet)，计划与审查历史见
+[Slice 7](https://github.com/kentinya/STRM-Generator-GO/blob/f32c0b099b65897c1a6fd032d546569556e342a7/SLICE.md#closure-packet)，计划与审查历史见
 [固定 Git 检查点](development-workflow.md#历史记录)。
 
 软件分发版本见 [Releases](https://github.com/kentinya/STRM-Generator-GO/releases)：
@@ -22,19 +22,19 @@ v1.3.2 修复已归属文件清理后遗留空父目录的问题。
 | 4 | 复用隔离资产的万文件与插件决策验收 | PASS / CLOSED | Slice 3 | 固定复用 10000 个 S3 文件、少量同步样本、原始 STRM 扫描、插件完整决策表 |
 | 5 | 通过配置自定义媒体扩展名 | PASS / CLOSED | Slice 1–4 已交付基线 | Task 5.1 B PASS、A 最终 PASS；默认兼容、显式替换、三入口筛选、排除清理与恢复 |
 | 6 | Telegram 运行结果与文件清理进度通知 | PASS / CLOSED | Slice 1–5 已交付基线 | B 本地审查及 A 完整范围／真实回执续审通过，RO-1..7 全部 PASS |
-| 7 | 按目录下载与清理外挂字幕 | PASS / CLOSED | Slice 1–6 已交付基线 | 独立 B／A 审查通过，RO-1..6 全部 PASS。真实 OpenList 下载与延迟清理、Jellyfin 原生外部字幕轨已验证。见 [关闭记录](../SLICE.md#closure-packet) |
+| 7 | 按目录下载与清理外挂字幕 | PASS / CLOSED | Slice 1–6 已交付基线 | 独立 B／A 审查通过，RO-1..6 全部 PASS。真实 OpenList 下载与延迟清理、Jellyfin 原生外部字幕轨已验证。 |
 
 ## 独立修复 FIX-TG-01 已关闭记录
 
 交付 HTML 粗体标题、固定图标、分行统计与五／六条折叠边界，保留原事件、清理和
 单附件语义。完整真实预览获用户满意确认，B 最终 PASS，B-TG-01 关闭。
-固定 Base／计划／实现 Head、完整审查范围与证据边界见 [TASK 的关闭索引](../TASK.md#已关闭任务索引)。
+固定 Base／计划／实现 Head、完整审查范围与证据边界见[历史记录](development-workflow.md#历史记录)。
 
 ## 独立修复 FIX-SUB-01 已关闭记录
 
 交付可配置的字幕下载间隔、默认 HTTP/1.1 的字幕客户端及 Telegram 分类统计。
 合成 CLI、TLS 协商与容器生命周期验证通过，真实 115 与真实 Telegram 本轮为 NOT RUN。
-完整范围与证据见 [B 最终复评](../TASK.md#独立-b-最终复评)，发布包见
+完整范围与证据见 [B 最终复评](https://github.com/kentinya/STRM-Generator-GO/blob/f32c0b099b65897c1a6fd032d546569556e342a7/TASK.md#独立-b-最终复评)，发布包见
 [v1.3.1 Release](https://github.com/kentinya/STRM-Generator-GO/releases/tag/v1.3.1)。
 
 ## Slice 6 已关闭记录
