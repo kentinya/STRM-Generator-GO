@@ -2357,37 +2357,46 @@ def scenario_mirror_cleanup(h, results):
         dirs["/Movies"] = [entry for entry in dirs["/Movies"] if entry["name"] != name]
 
     # Main path: three committed complete rounds qualify, a dry-run only previews,
-    # and the next real sync performs the deletion.
+    # and the next real sync prunes the empty parents of the deleted STRM.
     hh, api, dirs, root, db, cfg = setup("cleanup-main")
+    item = dirs["/Movies"].pop(0)
+    dirs["/Movies"].append({"name": "Series", "is_dir": True})
+    dirs["/Movies/Series"] = [{"name": "Season", "is_dir": True}]
+    dirs["/Movies/Series/Season"] = [item]
+    rel = "Series/Season/A.strm"
     dry = hh.run(cfg, dry_run=True)
     check(dry.returncode == 0 and "created=2" in dry.stdout, f"cleanup dry-run: {dry.stdout} {dry.stderr}")
     check(not root.exists() and not db.exists(), "cleanup dry-run created state")
     first = hh.run(cfg)
     check(first.returncode == 0 and "created=2" in first.stdout, f"cleanup seed: {first.stdout} {first.stderr}")
-    remove_name(dirs, "A.mkv")
+    (root / "unrelated-empty").mkdir()
+    remove_name(dirs, "Series")
+    del dirs["/Movies/Series"]
+    del dirs["/Movies/Series/Season"]
     for round_number in range(1, 4):
         run = hh.run(cfg)
         check(run.returncode == 0 and "deleted=0" in run.stdout,
               f"missing round {round_number}: {run.stdout} {run.stderr}")
-        check((root / "A.strm").exists(), f"round {round_number} deleted the target early")
+        check((root / rel).exists(), f"round {round_number} deleted the target early")
         details = ownership_details(db)
-        check(details["A.strm"][0] == round_number, f"round {round_number} count: {details}")
-    before_file = (root / "A.strm").read_bytes()
+        check(details[rel][0] == round_number, f"round {round_number} count: {details}")
+    before_file = (root / rel).read_bytes()
     before_db = db.read_bytes()
     before_rounds = read_db(db)["rounds"]
     preview = hh.run(cfg, dry_run=True)
     check(preview.returncode == 0 and "candidates=1" in preview.stdout,
           f"cleanup preview: {preview.stdout} {preview.stderr}")
     check("deleted=1" not in preview.stdout, "preview claimed a deletion")
-    check((root / "A.strm").read_bytes() == before_file, "preview changed the candidate")
+    check((root / rel).read_bytes() == before_file, "preview changed the candidate or its parents")
     check(db.read_bytes() == before_db and read_db(db)["rounds"] == before_rounds,
           "preview changed the database")
     fourth = hh.run(cfg)
     check(fourth.returncode == 0 and "deleted=1" in fourth.stdout,
           f"qualified delete: {fourth.stdout} {fourth.stderr}")
-    check(not (root / "A.strm").exists(), "qualified target still exists")
+    check(not (root / "Series").exists(), "qualified target or its empty parents still exist")
     check((root / "B.strm").exists(), "unrelated target was removed")
-    check("A.strm" not in ownership_details(db), "deleted ownership row is still present")
+    check((root / "unrelated-empty").is_dir(), "unrelated empty directory was removed")
+    check(rel not in ownership_details(db), "deleted ownership row is still present")
     observed["threshold_delete"] = fourth.returncode
 
     # Move: the new path is created first; the old path independently converges.

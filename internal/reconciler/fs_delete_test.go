@@ -43,6 +43,50 @@ func TestDeleteOwnedHandlesAlreadyAbsent(t *testing.T) {
 	}
 }
 
+func TestDeleteOwnedPrunesOnlyEmptyParents(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	fs := LocalFS{}
+	kept := filepath.Join(root, "kept")
+	leaf := filepath.Join(kept, "empty", "nested")
+	unrelated := filepath.Join(root, "unrelated")
+	for _, dir := range []string{leaf, unrelated} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, file := range []string{filepath.Join(leaf, "A.strm"), filepath.Join(leaf, "B.srt"), filepath.Join(kept, "manual.txt")} {
+		if err := os.WriteFile(file, []byte("doc"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(kept, "link")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if outcome, err := fs.DeleteOwned(ctx, root, "kept/empty/nested/A.strm"); err != nil || !outcome.Removed {
+		t.Fatalf("delete STRM: outcome=%+v err=%v", outcome, err)
+	}
+	if _, err := os.Stat(filepath.Join(leaf, "B.srt")); err != nil {
+		t.Fatalf("subtitle did not survive STRM cleanup: %v", err)
+	}
+	if outcome, err := fs.DeleteOwned(ctx, root, "kept/empty/nested/B.srt"); err != nil || !outcome.Removed {
+		t.Fatalf("delete subtitle: outcome=%+v err=%v", outcome, err)
+	}
+	if _, err := os.Stat(filepath.Join(kept, "empty")); !os.IsNotExist(err) {
+		t.Fatalf("empty ancestors were not pruned: %v", err)
+	}
+	for _, path := range []string{filepath.Join(kept, "manual.txt"), link, outside, unrelated, root} {
+		if _, err := os.Lstat(path); err != nil {
+			t.Fatalf("unrelated entry was removed: %v", err)
+		}
+	}
+	if _, err := fs.DeleteOwned(ctx, root, "kept/link/A.strm"); err == nil {
+		t.Fatal("used a symlink as the parent")
+	}
+}
+
 func TestDeleteOwnedRefusesSymlinkSpecialAndDirectory(t *testing.T) {
 	root := t.TempDir()
 	fs := LocalFS{}

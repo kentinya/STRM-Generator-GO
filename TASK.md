@@ -1,4 +1,4 @@
-# NO ACTIVE IMPLEMENTATION TASK
+# FIX-CLEANUP-DIR — 活动修复
 
 ## FIX-CLEANUP-DIR — 清理输出文件后移除空父目录
 
@@ -7,9 +7,9 @@ Task ID: FIX-CLEANUP-DIR
 Task Type: standalone-fix
 Parent Slice: NONE
 Related Slice: 7
-Status: PLANNED
+Status: IN PROGRESS
 Task Base: bb91670a506f6f090bb78f5b72c7cd8c61952b90
-Contract Checkpoint: NOT SET
+Contract Checkpoint: adfa913467ca4364ac218265ca94734832a28b57
 Implementation Head: NOT SET
 Independent B Review: PENDING
 Difficulty: Medium

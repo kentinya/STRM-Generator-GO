@@ -305,6 +305,66 @@ func TestDeleteSyncFailureStopsCleanupAndRecoveryReclaims(t *testing.T) {
 	}
 }
 
+func TestCleanupRetriesEmptyParentRemovalAfterSyncFailure(t *testing.T) {
+	root := t.TempDir()
+	store := newStore(t)
+	lister := &fakeLister{dirs: map[string][]openlist.Entry{
+		"/Movies":             {dir("parent")},
+		"/Movies/parent":      {dir("leaf")},
+		"/Movies/parent/leaf": {media("A.mkv", 10, shaA)},
+	}}
+	const rel = "parent/leaf/A.strm"
+	opts := cleanupOptions()
+	if report := runSource(t, lister, store, root, opts); report.Sources[0].Created != 1 {
+		t.Fatalf("seed: %+v", report.Sources[0])
+	}
+	lister.dirs["/Movies"] = nil
+	delete(lister.dirs, "/Movies/parent")
+	delete(lister.dirs, "/Movies/parent/leaf")
+	lister.getErr = map[string]error{"/Movies/parent/leaf/A.mkv": errors.New("target not read")}
+	for round := 0; round < 3; round++ {
+		runSource(t, lister, store, root, opts)
+	}
+
+	// The file unlink sync succeeds but the next sync (after removing leaf)
+	// fails. The row must stay available to recover both directory steps.
+	syncs := 0
+	failedSync := errors.New("injected directory sync failure")
+	opts.FS = &LocalFS{syncDir: func(d *securepath.Dir) error {
+		syncs++
+		if syncs == 2 {
+			return failedSync
+		}
+		return d.Sync()
+	}}
+	report, err := New(lister, store, opts).Run(context.Background(), []Source{sourceFor(root)})
+	if err == nil || report.Sources[0].Deleted != 1 || !report.Sources[0].Partial {
+		t.Fatalf("partial cleanup: report=%+v err=%v", report.Sources[0], err)
+	}
+	if got := countFor(t, store, rel); got != 3 {
+		t.Fatalf("failed cleanup advanced the count: %d", got)
+	}
+	if epoch, _ := store.NextEpoch("/Movies"); epoch != 5 {
+		t.Fatalf("failed cleanup advanced the epoch: %d", epoch)
+	}
+	if _, err := os.Stat(filepath.Join(root, "parent", "leaf")); !os.IsNotExist(err) {
+		t.Fatalf("leaf was not removed before failed sync: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "parent")); err != nil {
+		t.Fatalf("cleanup continued past failed sync: %v", err)
+	}
+	recovered := runSource(t, lister, store, root, cleanupOptions()).Sources[0]
+	if recovered.Deleted != 0 || recovered.Reclaimed != 1 || recovered.Partial {
+		t.Fatalf("recovery: %+v", recovered)
+	}
+	if _, err := os.Stat(filepath.Join(root, "parent")); !os.IsNotExist(err) {
+		t.Fatalf("recovery left an empty parent: %v", err)
+	}
+	if _, err := os.Stat(root); err != nil {
+		t.Fatalf("recovery removed output root: %v", err)
+	}
+}
+
 func TestStagingResidualAndSymlinkArePreserved(t *testing.T) {
 	lister := standardTree()
 	root := t.TempDir()

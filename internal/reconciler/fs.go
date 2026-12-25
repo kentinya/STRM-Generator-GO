@@ -40,8 +40,8 @@ var ErrStagingPresent = errors.New("unresolved update staging present")
 var ErrNotDeletable = errors.New("owned target is not a deletable regular file")
 
 // DeleteOutcome reports what one DeleteOwned call did. Removed records an
-// unlink performed by this call; AlreadyAbsent records a target and parent
-// that were already gone. The summary may only count Removed as an actual
+// unlink performed by this call; AlreadyAbsent records a target that was
+// already gone. The summary may only count Removed as an actual file
 // deletion.
 type DeleteOutcome struct {
 	Removed       bool
@@ -71,10 +71,10 @@ type FileSystem interface {
 	// DeleteOwned removes one owned regular target after the caller verified
 	// the remote and ownership evidence. It returns ErrNotDeletable for a
 	// symlink, directory or special target and ErrStagingPresent when a staging
-	// residual must not be guessed at. An already absent target is flushed and
-	// reported as AlreadyAbsent. On a directory-sync failure after the unlink,
-	// Removed is true and the error is returned so the caller stops cleanup
-	// without claiming durable removal.
+	// residual must not be guessed at. After unlinking or confirming local
+	// absence, it prunes empty ancestors below the output root. An already
+	// absent target is reported as AlreadyAbsent. A failure after unlink still
+	// reports Removed, but the error prevents dropping the ownership row.
 	DeleteOwned(ctx context.Context, root, relFile string) (DeleteOutcome, error)
 	// PublishSubtitle atomically publishes one downloaded subtitle whose
 	// bytes arrive through write. The content streams into a same-directory
@@ -807,8 +807,8 @@ func (fs LocalFS) removeFile(dir *securepath.Dir, name string) error {
 	return dir.Remove(name)
 }
 
-// syncDirectory flushes directory metadata after a publish. Tests can inject a
-// failure to distinguish "published" from "durably recorded".
+// syncDirectory flushes directory metadata after a change. Tests can inject a
+// failure to distinguish an operation from its durable completion.
 func (fs LocalFS) syncDirectory(dir *securepath.Dir) error {
 	if fs.syncDir != nil {
 		return fs.syncDir(dir)
@@ -852,13 +852,20 @@ func (fs LocalFS) InspectDeletable(ctx context.Context, root, relFile string) er
 	return nil
 }
 
-// DeleteOwned removes one owned regular target. The caller must have validated
-// the remote evidence, ownership, boundary and threshold before calling; this
-// method only repeats the local type/staging checks and never recurses.
+// DeleteOwned removes one owned regular target and prunes its empty parents.
+// The caller must have validated remote evidence, ownership and threshold.
 func (fs LocalFS) DeleteOwned(ctx context.Context, root, relFile string) (DeleteOutcome, error) {
 	if err := validateRelativePath(relFile, false); err != nil {
 		return DeleteOutcome{}, ErrNotDeletable
 	}
+	outcome, err := fs.unlinkOwned(ctx, root, relFile)
+	if err != nil {
+		return outcome, err
+	}
+	return outcome, fs.pruneEmptyParents(ctx, root, relFile)
+}
+
+func (fs LocalFS) unlinkOwned(ctx context.Context, root, relFile string) (DeleteOutcome, error) {
 	dir, base, err := fs.openParent(root, relFile, false)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -915,6 +922,45 @@ func (fs LocalFS) DeleteOwned(ctx context.Context, root, relFile string) (Delete
 		return result, err
 	}
 	return result, nil
+}
+
+// pruneEmptyParents walks only the validated file's ancestor chain and stops
+// before the output root. AT_REMOVEDIR checks emptiness without following a
+// link or touching any child, including hidden files and staging residues.
+func (fs LocalFS) pruneEmptyParents(ctx context.Context, root, relFile string) error {
+	for relDir := parentDir(relFile); relDir != ""; relDir = parentDir(relDir) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		dir, base, err := fs.openParent(root, relDir, false)
+		if errors.Is(err, os.ErrNotExist) {
+			// Retry after an interrupted cleanup: walk up to a surviving
+			// ancestor rather than losing the rest of the path.
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			dir.Close()
+			return err
+		}
+		err = dir.RemoveDir(base)
+		if errors.Is(err, unix.ENOTEMPTY) || errors.Is(err, unix.EEXIST) {
+			dir.Close()
+			return nil
+		}
+		if err == nil || errors.Is(err, os.ErrNotExist) {
+			// Flush even if already absent: the previous attempt may have
+			// removed this directory but stopped before syncing its parent.
+			err = fs.syncDirectory(dir)
+		}
+		dir.Close()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // updateStagingSuffix terminates every deterministic update staging name.
