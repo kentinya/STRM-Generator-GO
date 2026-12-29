@@ -31,6 +31,9 @@ const (
 	exitUsage   = 2
 )
 
+// Release builds replace this with the Git tag using -ldflags -X.
+var version = "dev"
+
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
@@ -41,6 +44,7 @@ func usage(w io.Writer) {
 Usage:
   strmgen sync --config <file> [--dry-run]
   strmgen serve --config <file>
+  strmgen --version
   strmgen help
 
 Commands:
@@ -52,6 +56,7 @@ Commands:
           busy-skip and the next interval is still scheduled. Summary lines go
           to stdout; redacted diagnostics go to stderr.
   help    Show this message.
+  version Show the build version (also --version).
 
 Exit codes:
   0  success
@@ -68,6 +73,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "help", "-h", "--help":
 		usage(stdout)
+		return exitOK
+	case "version", "--version":
+		if len(args) != 1 {
+			fmt.Fprintln(stderr, "version takes no arguments")
+			return exitUsage
+		}
+		fmt.Fprintln(stdout, "strmgen", version)
 		return exitOK
 	case "sync":
 		return runSync(args[1:], stdout, stderr)

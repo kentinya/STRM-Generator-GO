@@ -36,6 +36,9 @@ curl -fLO "$base/$archive" && curl -fLO "$base/SHA256SUMS.txt" &&
   sha256sum --check --ignore-missing SHA256SUMS.txt && tar -xzf "$archive"
 ```
 
+支持版本查询的二进制可用 `./strmgen --version` 查看版本，无需配置或 token。
+新版发布包显示 Git 发布标签，未注入标签的开发构建显示 `dev`；旧发布包没有此命令。
+
 校验并解压成功后，把下方[最小配置](#最小配置)保存为 `config.yaml`，换成实际地址和源目录。
 不要直接使用旧发布包示例里的测试端口或目录。先预览、确认无误后再写入：
 

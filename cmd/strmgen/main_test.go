@@ -17,6 +17,20 @@ import (
 	"strm-generator-go/internal/scheduler"
 )
 
+func TestVersion(t *testing.T) {
+	for _, command := range []string{"--version", "version"} {
+		var out, stderr bytes.Buffer
+		if code := run([]string{command}, &out, &stderr); code != exitOK || out.String() != "strmgen "+version+"\n" || stderr.Len() != 0 {
+			t.Errorf("%s: exit=%d stdout=%q stderr=%q", command, code, out.String(), stderr.String())
+		}
+	}
+
+	var out, stderr bytes.Buffer
+	if code := run([]string{"--version", "extra"}, &out, &stderr); code != exitUsage || out.Len() != 0 || stderr.Len() == 0 {
+		t.Errorf("extra argument: exit=%d stdout=%q stderr=%q", code, out.String(), stderr.String())
+	}
+}
+
 // startFakeAPI serves a minimal two-file tree.
 func startFakeAPI(t *testing.T) *httptest.Server {
 	t.Helper()
